@@ -11,14 +11,15 @@ WordPress login plugin for the AstraVita social network.
   - whether they ticked "16+" and what Smart-ID returned;
   - flags such as *Temp email first, then another email*, *Said 16+, Smart-ID shows under age*, *Said 16+, never finished Smart-ID*.
 - **Content gate:** only Smart-ID verified members can post, comment, upload, and post BuddyPress activity or create groups. Everyone else reads. Admins are never limited.
+- **Under 16 (setting):** Smart-ID showing under 16 gives a kids account that can only open the theatre page (default `/theatre/`, filled by the Story Theatre plugin). Kids read but cannot post, comment, upload, create a site or open member sites. At 16, logging in with Smart-ID turns it into a normal account. Or choose "No account under 16".
+- **AstraVita bar:** a Facebook-style top bar on every site: logo, search, main menu of all AstraVita activities, "Create my site", messages and notifications (BuddyPress), account menu. Links come from the main site's menu location "AstraVita bar"; give a menu item the CSS class `icon-theatre`, `icon-events`, `icon-learn`, `icon-votes`, `icon-shop`, `icon-groups`… for its icon. Without a menu it uses BuddyPress pages and the pages theatre, events, learn, votes and shop.
 - **Multisite (network of sites):** network-activate it.
-  - Sign-up on `wp-signup.php` gets the same steps: email check, 16+ tick, Smart-ID.
-  - Every new member can get their own site, e.g. `anna.astravita.pro`, with the address equal to their username.
-  - Members are admins only of their own site.
-  - The AstraVita bar shows on top of every member site.
+  - Network Settings → "Both sites and user accounts can be registered".
+  - Sign-up on `wp-signup.php` gets the same steps: email check, 16+ tick, Smart-ID. No site is made at sign-up.
+  - Verified 16+ members get their own site only when they press "Create my site": one each, address = username (`anna.astravita.pro`), admin only of their own site.
+  - Free sites use only the main themes (setting); paid sites (Network Admin → Sites → Edit → AstraVita plan) can also use their own theme.
   - Members can also publish their BuddyPress posts on their own site.
-  - Settings are network-wide (Network Admin → Settings → AstraVita ID).
-  - The broker gets one return address on the main site.
+  - Settings are network-wide (Network Admin → Settings → AstraVita ID). The broker gets one return address on the main site.
 - **BuddyPress:** uses the normal WordPress login. Its `/register` page is replaced by this registration (setting), or its sign-up email is checked too.
 
 ## Setup
@@ -58,4 +59,4 @@ Multisite needs port 80 (WordPress refuses network URLs with a port). Running it
 
 ## Not built yet
 
-Passkeys, AI face age check (Level 3), kids accounts created by parents, Postiz sharing (plugin 6). See the Notion spec.
+Passkeys, AI face age check (Level 3), the Story Theatre content engine (plugin 7), parent links for kids accounts, Postiz sharing (plugin 6). See the Notion spec.

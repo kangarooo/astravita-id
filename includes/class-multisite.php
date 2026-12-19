@@ -6,10 +6,9 @@ defined( 'ABSPATH' ) || exit;
  *
  * - Sign-up page wp-signup.php gets the same steps as single-site registration:
  *   email check + "16+" tick → Smart-ID → account created only if old enough.
- * - Optionally every new member gets their own site named after the username.
- * - Members can only create a site whose address is their own username.
- * - The AstraVita bar on top of every member site (network-activated, so site
- *   owners cannot turn it off).
+ * - Own site only when the member asks for it ("Create my site" in the AstraVita
+ *   bar): verified 16+ members, one site each, address = username.
+ * - Free sites can use only the main themes; paid sites can also have their own.
  * - BuddyPress: members may also publish their activity posts on their own site.
  */
 final class AVID_Multisite {
@@ -23,11 +22,12 @@ final class AVID_Multisite {
 		add_filter( 'wpmu_validate_user_signup', array( __CLASS__, 'validate_user_signup' ), 20 );
 		add_action( 'before_signup_header', array( __CLASS__, 'maybe_start_smartid' ) );
 		add_filter( 'wpmu_validate_blog_signup', array( __CLASS__, 'validate_blog_signup' ), 20 );
-		add_action( 'avid_user_registered', array( __CLASS__, 'create_member_site' ), 10, 2 );
-		add_filter( 'avid_after_register_url', array( __CLASS__, 'after_register_url' ), 10, 2 );
 		add_filter( 'allowed_redirect_hosts', array( __CLASS__, 'network_hosts' ), 10, 2 );
-		add_action( 'wp_head', array( __CLASS__, 'bar_style' ) );
-		add_action( 'wp_footer', array( __CLASS__, 'bar' ) );
+		add_action( 'admin_post_avid_create_site', array( __CLASS__, 'handle_create_site' ) );
+		add_filter( 'network_allowed_themes', array( __CLASS__, 'network_themes' ), 10, 2 );
+		add_filter( 'site_allowed_themes', array( __CLASS__, 'site_themes' ), 10, 2 );
+		add_action( 'network_site_info_form', array( __CLASS__, 'plan_field' ) );
+		add_action( 'wpmu_update_blog_options', array( __CLASS__, 'save_plan' ) );
 		add_action( 'bp_activity_posted_update', array( __CLASS__, 'share_activity_to_site' ), 10, 3 );
 		add_action( 'show_user_profile', array( __CLASS__, 'profile_field' ), 20 );
 		add_action( 'personal_options_update', array( __CLASS__, 'save_profile_field' ) );
@@ -44,6 +44,7 @@ final class AVID_Multisite {
 
 	/** Messages after Smart-ID (e.g. under age) on wp-signup.php. */
 	public static function signup_message(): void {
+		echo '<style>#setupform .signup-options{display:none}</style>';
 		$code = isset( $_GET['avid_msg'] ) ? sanitize_key( $_GET['avid_msg'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
 		$msgs = AVID_Auth_Flow::messages();
 		if ( isset( $msgs[ $code ] ) ) {
@@ -89,7 +90,7 @@ final class AVID_Multisite {
 		} elseif ( 'suspicious' === $check['verdict'] ) {
 			$errors->add( 'user_email', 'This email address looks unusual. Please use your main personal email.' );
 		}
-		if ( ! $claimed ) {
+		if ( ! $claimed && ! AVID_Kids::theatre_mode() ) {
 			$min = (int) AVID_Settings::get( 'min_age' );
 			$errors->add( 'avid_adult', sprintf( 'You must be %d or older to register. Under %d? Ask a parent to create a kids account for you.', $min, $min ) );
 		}
@@ -123,8 +124,7 @@ final class AVID_Multisite {
 				'mode'          => 'register',
 				'user_login'    => $result['user_name'],
 				'user_email'    => $result['user_email'],
-				'claimed_adult' => true,
-				'wants_site'    => 'blog' === ( $_POST['signup_for'] ?? '' ),
+				'claimed_adult' => ! empty( $_POST['avid_adult'] ),
 				'journey'       => AVID_Attempt_Log::journey(),
 			)
 		);
@@ -137,32 +137,114 @@ final class AVID_Multisite {
 		exit;
 	}
 
-	/** Members (not super admins) may only use their own username as the site address. */
+	/** Members (not super admins): verified 16+, one own site, address = username. */
 	public static function validate_blog_signup( array $result ): array {
-		if ( ! AVID_Settings::get( 'ms_site_equals_username' ) || is_super_admin() ) {
+		if ( is_super_admin() ) {
 			return $result;
 		}
 		$user = $result['user'] ?? null;
-		if ( $user instanceof WP_User && $result['blogname'] !== $user->user_login ) {
+		if ( ! $user instanceof WP_User ) {
+			return $result;
+		}
+		if ( ! self::may_create_site( $user->ID ) ) {
+			$result['errors']->add( 'blogname', 'Only Smart-ID verified members (16+) without a site yet can create one.' );
+		} elseif ( AVID_Settings::get( 'ms_site_equals_username' ) && $result['blogname'] !== $user->user_login ) {
 			$result['errors']->add( 'blogname', sprintf( 'Your site address must be your username: %s', $user->user_login ) );
 		}
 		return $result;
 	}
 
-	/** Right after Smart-ID registration: create name.astravita.pro for the new member. */
-	public static function create_member_site( int $user_id, array $ctx ): void {
-		if ( ! AVID_Settings::get( 'ms_auto_site' ) && empty( $ctx['wants_site'] ) ) {
-			return;
+	public static function may_create_site( int $user_id ): bool {
+		return AVID_Settings::get( 'ms_allow_sites' ) && avid_is_verified_adult( $user_id ) && ! self::own_site_id( $user_id );
+	}
+
+	/** "Create my site" button (AstraVita bar) → name.astravita.pro, member is its admin. */
+	public static function handle_create_site(): void {
+		check_admin_referer( 'avid_create_site' );
+		$user_id = get_current_user_id();
+		$site_id = $user_id ? self::create_member_site( $user_id ) : 0;
+		if ( ! $site_id ) {
+			wp_safe_redirect( add_query_arg( 'avid_msg', 'site_failed', get_home_url( get_main_site_id() ) ) );
+			exit;
 		}
-		$user  = get_userdata( $user_id );
+		wp_safe_redirect( get_admin_url( $site_id ) );
+		exit;
+	}
+
+	public static function create_site_form(): string {
+		return sprintf(
+			'<form method="post" action="%s" class="avid-create-site"><input type="hidden" name="action" value="avid_create_site">%s<button type="submit">%s</button></form>',
+			esc_url( get_admin_url( get_main_site_id(), 'admin-post.php' ) ),
+			wp_nonce_field( 'avid_create_site', '_wpnonce', true, false ),
+			esc_html( 'Create my site' )
+		);
+	}
+
+	public static function create_member_site( int $user_id ): int {
+		$user = get_userdata( $user_id );
+		if ( ! $user || ! self::may_create_site( $user_id ) ) {
+			return 0;
+		}
 		$check = wpmu_validate_blog_signup( $user->user_login, $user->display_name ?: $user->user_login, $user );
 		if ( $check['errors']->has_errors() ) {
-			return; // e.g. the address is reserved; the member can still pick one later.
+			return 0;
 		}
 		$site_id = wpmu_create_blog( $check['domain'], $check['path'], $check['blog_title'], $user_id, array( 'public' => 1 ), get_current_network_id() );
-		if ( ! is_wp_error( $site_id ) ) {
-			update_user_meta( $user_id, 'primary_blog', $site_id );
-			do_action( 'avid_member_site_created', $site_id, $user_id );
+		if ( is_wp_error( $site_id ) ) {
+			return 0;
+		}
+		update_user_meta( $user_id, 'primary_blog', $site_id );
+		$main = self::main_themes();
+		if ( $main ) {
+			switch_to_blog( $site_id );
+			switch_theme( $main[0] );
+			restore_current_blog();
+		}
+		do_action( 'avid_member_site_created', $site_id, $user_id );
+		return (int) $site_id;
+	}
+
+	/* --------------------------------------------------- themes and plans */
+
+	/** Theme folder names free sites may use (empty = every network-enabled theme). */
+	public static function main_themes(): array {
+		return array_values( array_filter( array_map( 'trim', explode( ',', (string) AVID_Settings::get( 'ms_free_themes' ) ) ) ) );
+	}
+
+	public static function is_paid( int $site_id ): bool {
+		$paid = is_main_site( $site_id ) || 'paid' === get_site_meta( $site_id, 'avid_plan', true );
+		return (bool) apply_filters( 'avid_site_is_paid', $paid, $site_id );
+	}
+
+	/** Free sites: only the main themes out of the network-enabled ones. */
+	public static function network_themes( $allowed, $site_id = null ) {
+		$site_id = (int) ( $site_id ?: get_current_blog_id() );
+		$main    = self::main_themes();
+		if ( ! $main || self::is_paid( $site_id ) ) {
+			return $allowed;
+		}
+		return array_intersect_key( (array) $allowed, array_flip( $main ) );
+	}
+
+	/** Themes enabled for one site (its own theme) count only on paid sites. */
+	public static function site_themes( $allowed, $site_id = null ) {
+		return self::is_paid( (int) ( $site_id ?: get_current_blog_id() ) ) ? $allowed : array();
+	}
+
+	/** Network Admin → Sites → Edit: Free / Paid. */
+	public static function plan_field( $site_id ): void {
+		$plan = get_site_meta( (int) $site_id, 'avid_plan', true ) ?: 'free';
+		printf(
+			'<tr class="form-field"><th scope="row"><label for="avid_plan">AstraVita plan</label></th><td><select id="avid_plan" name="avid_plan"><option value="free" %s>Free (main themes only)</option><option value="paid" %s>Paid (own theme allowed)</option></select></td></tr>',
+			selected( $plan, 'free', false ),
+			selected( $plan, 'paid', false )
+		);
+	}
+
+	public static function save_plan( $site_id ): void {
+		// phpcs:ignore WordPress.Security.NonceVerification -- core checked 'edit-site' before this action.
+		if ( isset( $_POST['avid_plan'] ) && current_user_can( 'manage_sites' ) ) {
+			update_site_meta( (int) $site_id, 'avid_plan', 'paid' === $_POST['avid_plan'] ? 'paid' : 'free' ); // phpcs:ignore WordPress.Security.NonceVerification
 		}
 	}
 
@@ -172,11 +254,6 @@ final class AVID_Multisite {
 			$hosts[] = $host;
 		}
 		return $hosts;
-	}
-
-	public static function after_register_url( string $url, int $user_id ): string {
-		$site_id = self::own_site_id( $user_id );
-		return $site_id ? get_admin_url( $site_id ) : $url;
 	}
 
 	/** The member's own site (not the main site), where they are an administrator. */
@@ -189,48 +266,6 @@ final class AVID_Multisite {
 		$is_admin = user_can( $user_id, 'manage_options' );
 		restore_current_blog();
 		return $is_admin ? $site_id : 0;
-	}
-
-	/* ------------------------------------------------------- network bar */
-
-	private static function show_bar(): bool {
-		return AVID_Settings::get( 'ms_network_bar' ) && ! is_main_site() && ! is_admin() && (bool) apply_filters( 'avid_show_network_bar', true );
-	}
-
-	public static function bar_style(): void {
-		if ( ! self::show_bar() ) {
-			return;
-		}
-		$top = is_admin_bar_showing() ? 32 : 0;
-		echo '<style id="avid-bar-css">html{margin-top:' . ( $top + 40 ) . 'px!important}'
-			. '#avid-bar{position:fixed;top:' . (int) $top . 'px;left:0;right:0;height:40px;z-index:99998;display:flex;align-items:center;gap:16px;padding:0 16px;'
-			. 'background:#0b1530;color:#f3d27a;font:14px/1 system-ui,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.3)}'
-			. '#avid-bar a{color:#f3d27a;text-decoration:none}#avid-bar .avid-brand{font-weight:700;letter-spacing:.08em}'
-			. '#avid-bar .avid-right{margin-left:auto;display:flex;gap:16px}'
-			. '@media screen and (max-width:782px){html{margin-top:' . ( ( $top ? 46 : 0 ) + 40 ) . 'px!important}#avid-bar{top:' . ( $top ? 46 : 0 ) . 'px}}</style>';
-	}
-
-	public static function bar(): void {
-		if ( ! self::show_bar() ) {
-			return;
-		}
-		$main  = get_site_url( get_main_site_id() );
-		$links = array();
-		if ( is_user_logged_in() ) {
-			$own = self::own_site_id( get_current_user_id() );
-			if ( $own ) {
-				$links[] = sprintf( '<a href="%s">My site</a>', esc_url( get_site_url( $own ) ) );
-			}
-			$links[] = sprintf( '<a href="%s">My profile</a>', esc_url( function_exists( 'bp_members_get_user_url' ) ? bp_members_get_user_url( get_current_user_id() ) : $main ) );
-		} else {
-			$links[] = sprintf( '<a href="%s">Join AstraVita</a>', esc_url( network_site_url( 'wp-signup.php' ) ) );
-		}
-		printf(
-			'<div id="avid-bar" role="navigation" aria-label="AstraVita"><a class="avid-brand" href="%s">&#10022; ASTRA VITA</a><a href="%s">&larr; Back to AstraVita</a><span class="avid-right">%s</span></div>',
-			esc_url( $main ),
-			esc_url( $main ),
-			implode( '', $links ) // Built from escaped parts above.
-		);
 	}
 
 	/* ------------------------------------- BuddyPress → member's own site */

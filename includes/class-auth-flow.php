@@ -62,7 +62,15 @@ final class AVID_Auth_Flow {
 		<p>
 			<label><input type="checkbox" name="avid_adult" value="1"> <?php echo esc_html( sprintf( 'I am %d years old or older', $min ) ); ?></label>
 		</p>
-		<p class="description" style="margin-bottom:16px"><?php echo esc_html( sprintf( 'Next step: confirm with Smart-ID. Your account is created only if Smart-ID shows you are %d or older. We do not store your personal code or birth date.', $min ) ); ?></p>
+		<p class="description" style="margin-bottom:16px">
+			<?php
+			echo esc_html(
+				AVID_Kids::theatre_mode()
+					? sprintf( 'Next step: confirm with Smart-ID. Under %d? Leave the box empty: you get a kids account for the AstraVita theatre. We do not store your personal code or birth date.', $min )
+					: sprintf( 'Next step: confirm with Smart-ID. Your account is created only if Smart-ID shows you are %d or older. We do not store your personal code or birth date.', $min )
+			);
+			?>
+		</p>
 		<?php
 	}
 
@@ -106,7 +114,7 @@ final class AVID_Auth_Flow {
 		} elseif ( 'suspicious' === $check['verdict'] ) {
 			$errors->add( 'avid_email', 'This email address looks unusual. Please use your main personal email.' );
 		}
-		if ( ! $claimed ) {
+		if ( ! $claimed && ! AVID_Kids::theatre_mode() ) {
 			$errors->add( 'avid_adult', sprintf( 'You must be %d or older to register. Under %d? Ask a parent to create a kids account for you.', (int) AVID_Settings::get( 'min_age' ), (int) AVID_Settings::get( 'min_age' ) ) );
 		}
 		if ( $errors->has_errors() ) {
@@ -122,7 +130,7 @@ final class AVID_Auth_Flow {
 				'mode'          => 'register',
 				'user_login'    => $login,
 				'user_email'    => $email,
-				'claimed_adult' => true,
+				'claimed_adult' => $claimed,
 				'journey'       => AVID_Attempt_Log::journey(),
 			)
 		);
@@ -193,13 +201,16 @@ final class AVID_Auth_Flow {
 			AVID_Attempt_Log::add( $log + array( 'smartid_result' => 'no_age' ) );
 			self::fail( 'no_age', $mode );
 		}
+		$existing = self::user_by_subject( $sub );
+
 		if ( false === $age_ok ) {
-			AVID_Attempt_Log::add( $log + array( 'smartid_result' => 'under_age' ) );
 			do_action( 'avid_under_age_attempt', $ctx );
+			if ( AVID_Kids::theatre_mode() && 'verify' !== $mode ) {
+				self::kid_account( $existing, $sub, $mode, $ctx, $claims, $log );
+			}
+			AVID_Attempt_Log::add( $log + array( 'smartid_result' => 'under_age' ) );
 			self::fail( 'under_age', $mode );
 		}
-
-		$existing = self::user_by_subject( $sub );
 
 		if ( 'verify' === $mode ) {
 			$user_id = (int) $ctx['user_id'];
@@ -233,6 +244,24 @@ final class AVID_Auth_Flow {
 		/** Multisite: creates the member's own site. Filter the landing page via 'avid_after_register_url'. */
 		do_action( 'avid_user_registered', $user_id, $ctx );
 		self::finish( $user_id, (string) apply_filters( 'avid_after_register_url', home_url(), $user_id, $ctx ) );
+	}
+
+	/** Under 16 in theatre mode: log in or create a kids account, then go to the theatre. */
+	private static function kid_account( ?WP_User $existing, string $sub, string $mode, array $ctx, array $claims, array $log ): void {
+		if ( $existing ) {
+			$user_id = $existing->ID;
+		} elseif ( 'register' === $mode ) {
+			$user_id = self::create_user( (string) $ctx['user_login'], (string) $ctx['user_email'], $claims );
+			if ( is_wp_error( $user_id ) ) {
+				self::fail( 'create_failed', 'register' );
+			}
+		} else {
+			AVID_Attempt_Log::add( $log + array( 'smartid_result' => 'under_age' ) );
+			self::fail( 'no_account', 'register' );
+		}
+		AVID_Kids::mark_kid( $user_id, $sub );
+		AVID_Attempt_Log::add( $log + array( 'smartid_result' => 'under_age', 'user_id' => $user_id ) );
+		self::finish( $user_id, AVID_Kids::theatre_url() );
 	}
 
 	/** true = old enough, false = too young, null = age unknown. */
@@ -274,6 +303,7 @@ final class AVID_Auth_Flow {
 	private static function mark_verified( int $user_id, string $sub ): void {
 		update_user_meta( $user_id, 'avid_subject', $sub );
 		update_user_meta( $user_id, 'avid_age_verified', 1 );
+		delete_user_meta( $user_id, 'avid_kid' );
 		update_user_meta( $user_id, 'avid_verified_at', current_time( 'mysql', true ) );
 		update_user_meta( $user_id, 'avid_verified_method', 'smart-id' );
 		do_action( 'avid_user_verified', $user_id );
@@ -334,6 +364,7 @@ final class AVID_Auth_Flow {
 			'linked_elsewhere' => 'This Smart-ID is already linked to another account.',
 			'verify_needed'    => 'Please confirm your age with Smart-ID once to continue.',
 			'method_off'       => 'This login method is turned off. Please use Smart-ID.',
+			'site_failed'      => 'Your site could not be created. Only Smart-ID verified members (16+) without a site can create one.',
 		);
 	}
 

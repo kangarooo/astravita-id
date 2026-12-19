@@ -7,6 +7,7 @@ $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->base_prefix}avid_attempts" ); // php
 delete_option( 'avid_settings' );
 delete_site_option( 'avid_settings' );
 delete_metadata( 'user', 0, 'avid_share_to_site', '', true );
+delete_metadata( 'user', 0, 'avid_kid', '', true );
 delete_option( 'avid_db_version' );
 delete_site_option( 'avid_db_version' );
 delete_metadata( 'user', 0, 'avid_subject', '', true );

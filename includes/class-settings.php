@@ -35,10 +35,16 @@ final class AVID_Settings {
 			'new_domain_days'      => 60,
 			'suspicious_threshold' => 50,
 			'retention_days'       => 30,
+			// Under 16.
+			'kids_mode'               => 'theatre',
+			'kids_theatre_path'       => '/theatre/',
+			'kids_allowed_paths'      => '',
+			// AstraVita bar on every site.
+			'network_bar'             => 1,
 			// Multisite network.
-			'ms_auto_site'            => 1,
+			'ms_allow_sites'          => 1,
 			'ms_site_equals_username' => 1,
-			'ms_network_bar'          => 1,
+			'ms_free_themes'          => '',
 			'bp_share_to_site'        => 1,
 		);
 	}
@@ -108,6 +114,7 @@ final class AVID_Settings {
 				$out[ $key ] = isset( $input[ $key ] ) ? sanitize_text_field( wp_unslash( $input[ $key ] ) ) : $default;
 			}
 		}
+		$out['kids_mode']   = in_array( $out['kids_mode'], array( 'theatre', 'block' ), true ) ? $out['kids_mode'] : 'theatre';
 		$out['oidc_issuer'] = esc_url_raw( untrailingslashit( $out['oidc_issuer'] ) );
 		// Keep the stored secret when the field is left empty.
 		if ( '' === $out['oidc_client_secret'] ) {
@@ -192,14 +199,33 @@ final class AVID_Settings {
 					?>
 				</table>
 
-				<?php if ( $network ) : ?>
-					<h2>Network (Multisite)</h2>
+				<h2>Under 16</h2>
+				<p>
+					<label><input type="radio" name="<?php echo esc_attr( $name ); ?>[kids_mode]" value="theatre" <?php checked( 'theatre', $o['kids_mode'] ); ?>> Kids account that can only open the theatre (premade content, post by post). They can read, not post.</label><br>
+					<label><input type="radio" name="<?php echo esc_attr( $name ); ?>[kids_mode]" value="block" <?php checked( 'block', $o['kids_mode'] ); ?>> No account under 16</label>
+				</p>
+				<table class="form-table" role="presentation">
 					<?php
-					$checkbox( 'ms_auto_site', 'Give every new member their own site named after their username', 'e.g. anna.astravita.pro, created right after Smart-ID.' );
-					$checkbox( 'ms_site_equals_username', 'Members can only create a site with their own username as the address' );
-					$checkbox( 'ms_network_bar', 'Show the AstraVita bar (logo, back to AstraVita, my site) on top of every member site' );
+					$text( 'kids_theatre_path', 'Theatre page (path on the main site)', 'text', 'e.g. /theatre/' );
+					$text( 'kids_allowed_paths', 'Other paths kids may open', 'text', 'Comma-separated, e.g. /learn/kids/' );
+					?>
+				</table>
+
+				<h2>AstraVita bar</h2>
+				<?php
+				$checkbox( 'network_bar', 'Show the AstraVita bar on top of every site', 'Main menu of all AstraVita activities, search, notifications, messages, account. Links: Appearance → Menus → location "AstraVita bar" on the main site; icon = CSS class like icon-theatre.' );
+				?>
+
+				<?php if ( $network ) : ?>
+					<h2>Member sites (Multisite)</h2>
+					<?php
+					$checkbox( 'ms_allow_sites', 'Verified 16+ members can create their own site with the "Create my site" button', 'Not made automatically. One site per member.' );
+					$checkbox( 'ms_site_equals_username', 'The site address must be the member\'s username', 'e.g. anna.astravita.pro' );
 					$checkbox( 'bp_share_to_site', 'BuddyPress: members can also publish their activity posts on their own site (each member turns it on in their profile)' );
 					?>
+					<table class="form-table" role="presentation">
+						<?php $text( 'ms_free_themes', 'Main themes for free sites', 'text', 'Theme folder names, comma-separated, e.g. astravita,twentytwentyfive. Paid sites (Sites → Edit → AstraVita plan) can also use their own theme. Empty = every network-enabled theme.' ); ?>
+					</table>
 				<?php endif; ?>
 
 				<h2>Registration protection</h2>

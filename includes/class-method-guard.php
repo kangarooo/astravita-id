@@ -89,7 +89,7 @@ final class AVID_Method_Guard {
 			return;
 		}
 		$user = wp_get_current_user();
-		if ( avid_is_verified_adult( $user->ID ) || user_can( $user, 'manage_options' ) ) {
+		if ( avid_is_verified_adult( $user->ID ) || AVID_Kids::is_kid( $user->ID ) || user_can( $user, 'manage_options' ) ) {
 			return;
 		}
 		wp_safe_redirect( AVID_Auth_Flow::start_url( 'verify', home_url() ) );

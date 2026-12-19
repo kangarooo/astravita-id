@@ -28,6 +28,7 @@ for m in re.finditer(r"<input[^>]*type=[\x27\"]hidden[\x27\"][^>]*>", html):
 count() { wpc eval "global \$wpdb; echo \$wpdb->get_var(\"SELECT COUNT(*) FROM {\$wpdb->base_prefix}avid_attempts WHERE $1\");"; }
 
 wpc eval 'global $wpdb; $wpdb->query("DELETE FROM {$wpdb->base_prefix}avid_attempts");' >/dev/null
+for d in annaozola kidkid; do sid=$(wpc site list --field=blog_id --domain=$d.$NET); [ -n "$sid" ] && wpc site delete $sid --yes >/dev/null; wpc user delete $d --network --yes >/dev/null; done
 
 # 1) Temp email refused on wp-signup.php.
 J=$(mktemp); rm -f "$J"
@@ -35,37 +36,53 @@ echo '{"sub":"PNOLV-010190-12345","birthdate":"1990-01-01","given_name":"Anna"}'
 signup "$J" annaozola anna@mailinator.com 1 >/dev/null
 grep -q "Temporary email" /tmp/avid_ms_body.html; check $? 0 "temp email refused on wp-signup"
 
-# 2) Missing 16+ tick refused.
-signup "$J" annaozola anna.ozola@gmail.com 0 >/dev/null
-grep -q "must be 16 or older" /tmp/avid_ms_body.html; check $? 0 "missing 16+ tick refused"
-
-# 3) Real email + adult → account + own site annaozola.avtest.test, lands in its dashboard.
+# 3) Real email + adult → account only, no site yet; lands on the main site.
 url=$(signup "$J" annaozola anna.ozola@gmail.com 1)
-check "$url" "http://annaozola.$NET/wp-admin/" "lands in own site dashboard"
+check "$url" "$SITE/" "adult lands on main site"
 check "$(wpc user get annaozola --field=user_email)" "anna.ozola@gmail.com" "user created"
 check "$(wpc user meta get annaozola avid_age_verified)" "1" "user age verified"
-SID=$(wpc site list --field=blog_id --domain=annaozola.$NET)
-[ -n "$SID" ]; check $? 0 "site annaozola.$NET created"
-check "$(wpc user list --url=annaozola.$NET --role=administrator --field=user_login)" "annaozola" "member is admin of own site"
+check "$(wpc site list --field=blog_id --domain=annaozola.$NET | wc -l)" "0" "no site made at sign-up"
 check "$(count "email='anna@mailinator.com' AND verdict='disposable'")" "1" "temp try logged in network table"
 
-# 4) Under age: no account, message on wp-signup.
+# 4) AstraVita bar on the main site with a "Create my site" button.
+curl -s "${R[@]}" -b "$J" "$SITE/" > /tmp/avid_ms_home.html
+grep -q 'id="avid-bar"' /tmp/avid_ms_home.html; check $? 0 "bar on main site"
+grep -q 'Create my site' /tmp/avid_ms_home.html; check $? 0 "Create my site button"
+
+# 5) Press "Create my site" → annaozola.avtest.test, member is admin, lands in its dashboard.
+nonce=$(grep -o 'name="_wpnonce" value="[^"]*"' /tmp/avid_ms_home.html | head -1 | sed 's/.*value="//;s/"//')
+url=$(curl -s -L -o /dev/null -w '%{url_effective}' "${R[@]}" -b "$J" -c "$J" --data-urlencode action=avid_create_site --data-urlencode "_wpnonce=$nonce" "$SITE/wp-admin/admin-post.php")
+check "$url" "http://annaozola.$NET/wp-admin/" "lands in own site dashboard"
+check "$(wpc user list --url=annaozola.$NET --role=administrator --field=user_login)" "annaozola" "member is admin of own site"
+r=$(wpc eval '$u=get_user_by("login","annaozola"); echo AVID_Multisite::create_member_site($u->ID);'); check "$r" "0" "no second site"
+r=$(wpc eval '$u=get_user_by("login","annaozola"); wp_set_current_user($u->ID); $r=wpmu_validate_blog_signup("othername","Other",$u); echo $r["errors"]->get_error_message("blogname");')
+case "$r" in *"without a site"*|*"must be your username"*) r=0;; *) r=1;; esac; check $r 0 "other site name refused for member"
+
+# 6) Themes: free site gets only main themes, paid site also its own.
+SID=$(wpc site list --field=blog_id --domain=annaozola.$NET)
+wpc theme enable twentytwentythree --network >/dev/null; wpc theme enable twentytwentyfour --network >/dev/null
+wpc theme enable ipsum --url=annaozola.$NET >/dev/null
+wpc eval '$o=get_site_option("avid_settings"); $o["ms_free_themes"]="twentytwentyfour"; update_site_option("avid_settings",$o);'
+themes() { wpc eval "echo implode(',', array_keys(WP_Theme::get_allowed($SID)));"; }
+check "$(themes)" "twentytwentyfour" "free site: main themes only"
+wpc eval "update_site_meta($SID,'avid_plan','paid');"
+case "$(themes)" in *twentytwentythree*ipsum*|*ipsum*twentytwentythree*) r=0;; *) r=1;; esac; check $r 0 "paid site: all themes + own theme"
+wpc eval "update_site_meta($SID,'avid_plan','free'); \$o=get_site_option('avid_settings'); \$o['ms_free_themes']=''; update_site_option('avid_settings',\$o);"
+
+# 7) Bar on member site too.
+curl -s "${R[@]}" "http://annaozola.$NET/" | grep -q 'id="avid-bar"'; check $? 0 "bar on member site"
+
+# 8) Under 16 → kids account in the theatre, cannot create a site, kept out of member sites.
 J2=$(mktemp); rm -f "$J2"
 echo '{"sub":"PNOLV-010511-22345","birthdate":"2011-05-01"}' > "$MOCK/next.json"
 url=$(signup "$J2" kidkid kid.real@gmail.com 1)
-case "$url" in *wp-signup.php?avid_msg=under_age*) r=0;; *) r=1;; esac; check $r 0 "under age sent back to wp-signup"
-grep -q "Smart-ID shows you are under 16" /tmp/avid_ms_body.html; check $? 0 "under-age message shown"
-wpc user get kidkid >/dev/null; check $? 1 "no account for under-age"
+check "$url" "$SITE/theatre/" "under-16 lands in the theatre"
+check "$(wpc user meta get kidkid avid_kid)" "1" "kids account created"
+r=$(wpc eval '$u=get_user_by("login","kidkid"); echo AVID_Multisite::may_create_site($u->ID)?"yes":"no";'); check "$r" "no" "kid cannot create a site"
+url=$(curl -s -L -o /dev/null -w '%{url_effective}' "${R[@]}" -b "$J2" "$SITE/?p=1")
+check "$url" "$SITE/theatre/" "kid sent back to the theatre"
 
-# 5) Members may only create a site named after themselves.
-r=$(wpc eval '$u=get_user_by("login","annaozola"); wp_set_current_user($u->ID); $r=wpmu_validate_blog_signup("othername","Other",$u); echo $r["errors"]->get_error_message("blogname");')
-case "$r" in *"must be your username"*) r=0;; *) r=1;; esac; check $r 0 "other site name refused for member"
-
-# 6) AstraVita bar on member site, not on main site.
-curl -s "${R[@]}" "http://annaozola.$NET/" | grep -q 'id="avid-bar"'; check $? 0 "bar shown on member site"
-curl -s "${R[@]}" "$SITE/" | grep -q 'id="avid-bar"'; check $? 1 "no bar on main site"
-
-# 7) Activity post copied to own site when the member turned it on.
+# 9) Activity post copied to own site when the member turned it on.
 r=$(wpc eval '$u=get_user_by("login","annaozola"); if(!$u){echo "no user";return;} update_user_meta($u->ID,"avid_share_to_site",1); AVID_Multisite::share_activity_to_site("Hello from AstraVita activity stream today", $u->ID, 77); switch_to_blog(AVID_Multisite::own_site_id($u->ID)); $p=get_posts(["meta_key"=>"_avid_activity_id","meta_value"=>77,"post_status"=>"publish"]); echo count($p);')
 check "$r" "1" "activity post copied to member's own site"
 
