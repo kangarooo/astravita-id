@@ -6,8 +6,9 @@ defined( 'ABSPATH' ) || exit;
  *
  * - Sign-up page wp-signup.php gets the same steps as single-site registration:
  *   email check + "16+" tick → Smart-ID → account created only if old enough.
- * - Own site only when the member asks for it ("Create my site" in the AstraVita
- *   bar): verified 16+ members, one site each, address = username.
+ * - Own site only when the member asks for it: "Gimme a site!" at sign-up, or
+ *   "Create my site" in the AstraVita bar later. Verified 16+ members, one site
+ *   each, address = username. Under-16s never get one.
  * - Free sites can use only the main themes; paid sites can also have their own.
  * - BuddyPress: members may also publish their activity posts on their own site.
  */
@@ -24,6 +25,8 @@ final class AVID_Multisite {
 		add_filter( 'wpmu_validate_blog_signup', array( __CLASS__, 'validate_blog_signup' ), 20 );
 		add_filter( 'allowed_redirect_hosts', array( __CLASS__, 'network_hosts' ), 10, 2 );
 		add_action( 'admin_post_avid_create_site', array( __CLASS__, 'handle_create_site' ) );
+		add_action( 'avid_user_registered', array( __CLASS__, 'site_if_chosen' ), 10, 2 );
+		add_filter( 'avid_after_register_url', array( __CLASS__, 'after_register_url' ), 10, 2 );
 		add_filter( 'network_allowed_themes', array( __CLASS__, 'network_themes' ), 10, 2 );
 		add_filter( 'site_allowed_themes', array( __CLASS__, 'site_themes' ), 10, 2 );
 		add_action( 'network_site_info_form', array( __CLASS__, 'plan_field' ) );
@@ -44,7 +47,6 @@ final class AVID_Multisite {
 
 	/** Messages after Smart-ID (e.g. under age) on wp-signup.php. */
 	public static function signup_message(): void {
-		echo '<style>#setupform .signup-options{display:none}</style>';
 		$code = isset( $_GET['avid_msg'] ) ? sanitize_key( $_GET['avid_msg'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
 		$msgs = AVID_Auth_Flow::messages();
 		if ( isset( $msgs[ $code ] ) ) {
@@ -125,6 +127,7 @@ final class AVID_Multisite {
 				'user_login'    => $result['user_name'],
 				'user_email'    => $result['user_email'],
 				'claimed_adult' => ! empty( $_POST['avid_adult'] ),
+				'wants_site'    => 'blog' === ( $_POST['signup_for'] ?? '' ),
 				'journey'       => AVID_Attempt_Log::journey(),
 			)
 		);
@@ -169,6 +172,18 @@ final class AVID_Multisite {
 		}
 		wp_safe_redirect( get_admin_url( $site_id ) );
 		exit;
+	}
+
+	/** "Gimme a site!" chosen at sign-up: create it right after Smart-ID shows 16+. */
+	public static function site_if_chosen( int $user_id, array $ctx ): void {
+		if ( ! empty( $ctx['wants_site'] ) ) {
+			self::create_member_site( $user_id );
+		}
+	}
+
+	public static function after_register_url( string $url, int $user_id ): string {
+		$site_id = self::own_site_id( $user_id );
+		return $site_id ? get_admin_url( $site_id ) : $url;
 	}
 
 	public static function create_site_form(): string {

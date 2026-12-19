@@ -8,9 +8,9 @@ export WP_CLI_PHP_ARGS='-d error_reporting=24575'
 wpc() { (cd "$WP_DIR" && wp "$@" 2>/dev/null); }
 fails=0
 check() { if [ "$1" = "$2" ]; then echo "PASS $3"; else echo "FAIL $3 (got '$1', want '$2')"; fails=$((fails+1)); fi; }
-R=(--resolve "$NET:80:$IP" --resolve "annaozola.$NET:80:$IP" --resolve "kidkid.$NET:80:$IP")
+R=(--resolve "$NET:80:$IP" --resolve "annaozola.$NET:80:$IP" --resolve "kidkid.$NET:80:$IP" --resolve "siteowner.$NET:80:$IP")
 
-# Sign up on wp-signup.php: $1 jar, $2 user, $3 email, $4 tick 16+. Prints final URL.
+# Sign up on wp-signup.php: $1 jar, $2 user, $3 email, $4 tick 16+, $5 signup_for (user|blog). Prints final URL.
 signup() {
   local form; form=$(curl -s "${R[@]}" -b "$1" -c "$1" "$SITE/wp-signup.php")
   local hidden; hidden=$(python3 -c '
@@ -22,13 +22,13 @@ for m in re.finditer(r"<input[^>]*type=[\x27\"]hidden[\x27\"][^>]*>", html):
 ' <<<"$form" | tr '\n' ' ')
   local adult=""; [ "$4" = 1 ] && adult="--data-urlencode avid_adult=1"
   eval curl -s -L -o /tmp/avid_ms_body.html -w '%{url_effective}' "${R[*]/#/}" -b "$1" -c "$1" \
-    $hidden --data-urlencode "user_name=$2" --data-urlencode "user_email=$3" --data-urlencode signup_for=blog $adult \
+    $hidden --data-urlencode "user_name=$2" --data-urlencode "user_email=$3" --data-urlencode signup_for=${5:-user} $adult \
     "$SITE/wp-signup.php"
 }
 count() { wpc eval "global \$wpdb; echo \$wpdb->get_var(\"SELECT COUNT(*) FROM {\$wpdb->base_prefix}avid_attempts WHERE $1\");"; }
 
 wpc eval 'global $wpdb; $wpdb->query("DELETE FROM {$wpdb->base_prefix}avid_attempts");' >/dev/null
-for d in annaozola kidkid; do sid=$(wpc site list --field=blog_id --domain=$d.$NET); [ -n "$sid" ] && wpc site delete $sid --yes >/dev/null; wpc user delete $d --network --yes >/dev/null; done
+for d in annaozola kidkid siteowner; do sid=$(wpc site list --field=blog_id --domain=$d.$NET); [ -n "$sid" ] && wpc site delete $sid --yes >/dev/null; wpc user delete $d --network --yes >/dev/null; done
 
 # 1) Temp email refused on wp-signup.php.
 J=$(mktemp); rm -f "$J"
@@ -81,6 +81,13 @@ check "$(wpc user meta get kidkid avid_kid)" "1" "kids account created"
 r=$(wpc eval '$u=get_user_by("login","kidkid"); echo AVID_Multisite::may_create_site($u->ID)?"yes":"no";'); check "$r" "no" "kid cannot create a site"
 url=$(curl -s -L -o /dev/null -w '%{url_effective}' "${R[@]}" -b "$J2" "$SITE/?p=1")
 check "$url" "$SITE/theatre/" "kid sent back to the theatre"
+
+# 8b) "Gimme a site!" at sign-up → site made right after Smart-ID, lands in its dashboard.
+J3=$(mktemp); rm -f "$J3"
+echo '{"sub":"PNOLV-050585-12345","birthdate":"1985-05-05"}' > "$MOCK/next.json"
+url=$(signup "$J3" siteowner site.owner@gmail.com 1 blog)
+check "$url" "http://siteowner.$NET/wp-admin/" "chose a site: made after Smart-ID"
+curl -s "${R[@]}" "$SITE/wp-signup.php" | grep -q 'Gimme a site'; check $? 0 "site / username choice shown"
 
 # 9) Activity post copied to own site when the member turned it on.
 r=$(wpc eval '$u=get_user_by("login","annaozola"); if(!$u){echo "no user";return;} update_user_meta($u->ID,"avid_share_to_site",1); AVID_Multisite::share_activity_to_site("Hello from AstraVita activity stream today", $u->ID, 77); switch_to_blog(AVID_Multisite::own_site_id($u->ID)); $p=get_posts(["meta_key"=>"_avid_activity_id","meta_value"=>77,"post_status"=>"publish"]); echo count($p);')
