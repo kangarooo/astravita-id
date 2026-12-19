@@ -73,9 +73,13 @@ final class AVID_Settings {
 	}
 
 	public static function init(): void {
+		add_filter( 'network_admin_plugin_action_links_' . plugin_basename( AVID_FILE ), array( __CLASS__, 'action_link' ) );
+		add_filter( 'plugin_action_links_' . plugin_basename( AVID_FILE ), array( __CLASS__, 'action_link' ) );
 		if ( is_multisite() ) {
 			add_action( 'network_admin_menu', array( __CLASS__, 'network_menu' ) );
 			add_action( 'network_admin_edit_avid_settings', array( __CLASS__, 'network_save' ) );
+			// Also under each site's Settings menu (super admins), pointing to the network page.
+			add_action( 'admin_menu', array( __CLASS__, 'site_pointer_menu' ) );
 			return;
 		}
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
@@ -84,6 +88,31 @@ final class AVID_Settings {
 
 	public static function menu(): void {
 		add_options_page( 'AstraVita ID', 'AstraVita ID', 'manage_options', 'avid-settings', array( __CLASS__, 'render' ) );
+	}
+
+	public static function page_url(): string {
+		return is_multisite() ? network_admin_url( 'settings.php?page=avid-settings' ) : admin_url( 'options-general.php?page=avid-settings' );
+	}
+
+	/** "Settings" link next to the plugin on the Plugins page. */
+	public static function action_link( array $links ): array {
+		array_unshift( $links, '<a href="' . esc_url( self::page_url() ) . '">Settings</a>' );
+		return $links;
+	}
+
+	/** Multisite: Settings → AstraVita ID on a site just opens the network page. */
+	public static function site_pointer_menu(): void {
+		if ( ! current_user_can( 'manage_network_options' ) ) {
+			return;
+		}
+		$hook = add_options_page( 'AstraVita ID', 'AstraVita ID', 'manage_network_options', 'avid-settings', '__return_null' );
+		add_action(
+			'load-' . $hook,
+			static function () {
+				wp_safe_redirect( self::page_url() );
+				exit;
+			}
+		);
 	}
 
 	/** Multisite: Network Admin → Settings → AstraVita ID. */
