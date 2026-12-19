@@ -384,6 +384,15 @@ final class AVID_Auth_Flow {
 		} else {
 			printf( '<a class="button" href="%s">%s</a>', esc_url( self::start_url( 'verify', admin_url( 'profile.php' ) ) ), esc_html( 'Confirm my age with Smart-ID' ) );
 		}
-		echo '</td></tr></table>';
+		echo '</td></tr>';
+		if ( is_multisite() && $user->ID === get_current_user_id() ) {
+			$own = AVID_Multisite::own_site_id( $user->ID );
+			if ( $own ) {
+				printf( '<tr><th>My site</th><td><a href="%s">%s</a></td></tr>', esc_url( get_home_url( $own, '/' ) ), esc_html( get_home_url( $own, '/' ) ) );
+			} elseif ( AVID_Multisite::may_create_site( $user->ID ) ) {
+				echo '</table>' . AVID_Multisite::create_site_form() . '<table class="form-table" role="presentation">'; // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in create_site_form().
+			}
+		}
+		echo '</table>';
 	}
 }

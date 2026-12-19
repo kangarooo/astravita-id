@@ -12,7 +12,7 @@ WordPress login plugin for the AstraVita social network.
   - flags such as *Temp email first, then another email*, *Said 16+, Smart-ID shows under age*, *Said 16+, never finished Smart-ID*.
 - **Content gate:** only Smart-ID verified members can post, comment, upload, and post BuddyPress activity or create groups. Everyone else reads. Admins are never limited.
 - **Under 16 (setting):** Smart-ID showing under 16 gives a kids account that can only open the theatre page (default `/theatre/`, filled by the Story Theatre plugin). Kids read but cannot post, comment, upload, create a site or open member sites. At 16, logging in with Smart-ID turns it into a normal account. Or choose "No account under 16".
-- **AstraVita bar:** a Facebook-style top bar on every site: logo, search, main menu of all AstraVita activities, "Create my site", messages and notifications (BuddyPress), account menu. Links come from the main site's menu location "AstraVita bar"; give a menu item the CSS class `icon-theatre`, `icon-events`, `icon-learn`, `icon-votes`, `icon-shop`, `icon-groups`… for its icon. Without a menu it uses BuddyPress pages and the pages theatre, events, learn, votes and shop.
+- **AstraVita bar:** moved to the separate [AstraVita Theme](https://github.com/kangarooo/astravita-theme-plugin) plugin. Without it, "Create my site" is on the member's profile page.
 - **Multisite (network of sites):** network-activate it.
   - Network Settings → "Both sites and user accounts can be registered".
   - Sign-up on `wp-signup.php` gets the same steps: email check, 16+ tick, Smart-ID. No site is made at sign-up.

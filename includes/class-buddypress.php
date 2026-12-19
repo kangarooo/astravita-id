@@ -27,13 +27,17 @@ final class AVID_BuddyPress {
 		add_action( 'bp_signup_validate', array( __CLASS__, 'validate' ) );
 	}
 
+	/**
+	 * Our sign-up page. Built directly, not with wp_registration_url(): BuddyPress
+	 * filters register_url with bp_get_signup_page, so that would loop forever.
+	 */
 	public static function signup_url(): string {
-		return wp_registration_url();
+		return is_multisite() ? network_site_url( 'wp-signup.php' ) : site_url( 'wp-login.php?action=register', 'login' );
 	}
 
 	public static function redirect_register_page(): void {
 		if ( function_exists( 'bp_is_register_page' ) && bp_is_register_page() && ! is_user_logged_in() ) {
-			wp_safe_redirect( wp_registration_url() );
+			wp_safe_redirect( self::signup_url() );
 			exit;
 		}
 	}

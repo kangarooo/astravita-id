@@ -39,8 +39,6 @@ final class AVID_Settings {
 			'kids_mode'               => 'theatre',
 			'kids_theatre_path'       => '/theatre/',
 			'kids_allowed_paths'      => '',
-			// AstraVita bar on every site.
-			'network_bar'             => 1,
 			// Multisite network.
 			'ms_allow_sites'          => 1,
 			'ms_site_equals_username' => 1,
@@ -210,11 +208,6 @@ final class AVID_Settings {
 					$text( 'kids_allowed_paths', 'Other paths kids may open', 'text', 'Comma-separated, e.g. /learn/kids/' );
 					?>
 				</table>
-
-				<h2>AstraVita bar</h2>
-				<?php
-				$checkbox( 'network_bar', 'Show the AstraVita bar on top of every site', 'Main menu of all AstraVita activities, search, notifications, messages, account. Links: Appearance → Menus → location "AstraVita bar" on the main site; icon = CSS class like icon-theatre.' );
-				?>
 
 				<?php if ( $network ) : ?>
 					<h2>Member sites (Multisite)</h2>

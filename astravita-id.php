@@ -30,7 +30,6 @@ require_once AVID_DIR . 'includes/class-content-gate.php';
 require_once AVID_DIR . 'includes/class-buddypress.php';
 require_once AVID_DIR . 'includes/class-multisite.php';
 require_once AVID_DIR . 'includes/class-kids.php';
-require_once AVID_DIR . 'includes/class-bar.php';
 
 register_activation_hook( __FILE__, array( 'AVID_Attempt_Log', 'install' ) );
 register_activation_hook( __FILE__, array( 'AVID_Plugin', 'activate' ) );
@@ -46,7 +45,6 @@ final class AVID_Plugin {
 		AVID_BuddyPress::init();
 		AVID_Multisite::init();
 		AVID_Kids::init();
-		AVID_Bar::init();
 		add_action( 'init', array( 'AVID_Content_Gate', 'init' ) );
 		add_action( 'avid_daily', array( 'AVID_Attempt_Log', 'purge_old' ) );
 		add_action( 'avid_weekly', array( 'AVID_Email_Check', 'refresh_blocklist' ) );

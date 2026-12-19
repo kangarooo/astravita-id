@@ -83,10 +83,6 @@ code=$(curl -s -o /tmp/avid_body.html -w '%{http_code}' -c /tmp/avid_pw -b /tmp/
 grep -q "login method is turned off" /tmp/avid_body.html; check $? 0 "password login refused in Smart-ID only mode"
 wpc option patch update avid_settings smartid_only 0 >/dev/null
 
-# 6b) AstraVita bar on the site.
-curl -s "$SITE/" | grep -q 'id="avid-bar"'; check $? 0 "AstraVita bar shown"
-curl -s -b "$J2" "$SITE/theatre/" | grep -q 'href="[^"]*theatre/"'; check $? 0 "kid bar links the theatre"
-
 # 7) Report page renders with the flags.
 curl -s -c /tmp/avid_adm -b /tmp/avid_adm --data-urlencode log=admin --data-urlencode pwd=admin "$SITE/wp-login.php" -o /dev/null
 curl -s -b /tmp/avid_adm "$SITE/wp-admin/users.php?page=avid-attempts" -o /tmp/avid_report.html

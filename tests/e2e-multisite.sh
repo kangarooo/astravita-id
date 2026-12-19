@@ -44,13 +44,12 @@ check "$(wpc user meta get annaozola avid_age_verified)" "1" "user age verified"
 check "$(wpc site list --field=blog_id --domain=annaozola.$NET | wc -l)" "0" "no site made at sign-up"
 check "$(count "email='anna@mailinator.com' AND verdict='disposable'")" "1" "temp try logged in network table"
 
-# 4) AstraVita bar on the main site with a "Create my site" button.
-curl -s "${R[@]}" -b "$J" "$SITE/" > /tmp/avid_ms_home.html
-grep -q 'id="avid-bar"' /tmp/avid_ms_home.html; check $? 0 "bar on main site"
-grep -q 'Create my site' /tmp/avid_ms_home.html; check $? 0 "Create my site button"
+# 4) "Create my site" on the member's profile page.
+curl -s "${R[@]}" -b "$J" "$SITE/wp-admin/profile.php" > /tmp/avid_ms_home.html
+grep -q 'Create my site' /tmp/avid_ms_home.html; check $? 0 "Create my site button on profile"
 
 # 5) Press "Create my site" → annaozola.avtest.test, member is admin, lands in its dashboard.
-nonce=$(grep -o 'name="_wpnonce" value="[^"]*"' /tmp/avid_ms_home.html | head -1 | sed 's/.*value="//;s/"//')
+nonce=$(grep -A3 'avid-create-site' /tmp/avid_ms_home.html | grep -o 'name="_wpnonce" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"//')
 url=$(curl -s -L -o /dev/null -w '%{url_effective}' "${R[@]}" -b "$J" -c "$J" --data-urlencode action=avid_create_site --data-urlencode "_wpnonce=$nonce" "$SITE/wp-admin/admin-post.php")
 check "$url" "http://annaozola.$NET/wp-admin/" "lands in own site dashboard"
 check "$(wpc user list --url=annaozola.$NET --role=administrator --field=user_login)" "annaozola" "member is admin of own site"
@@ -68,9 +67,6 @@ check "$(themes)" "twentytwentyfour" "free site: main themes only"
 wpc eval "update_site_meta($SID,'avid_plan','paid');"
 case "$(themes)" in *twentytwentythree*ipsum*|*ipsum*twentytwentythree*) r=0;; *) r=1;; esac; check $r 0 "paid site: all themes + own theme"
 wpc eval "update_site_meta($SID,'avid_plan','free'); \$o=get_site_option('avid_settings'); \$o['ms_free_themes']=''; update_site_option('avid_settings',\$o);"
-
-# 7) Bar on member site too.
-curl -s "${R[@]}" "http://annaozola.$NET/" | grep -q 'id="avid-bar"'; check $? 0 "bar on member site"
 
 # 8) Under 16 → kids account in the theatre, cannot create a site, kept out of member sites.
 J2=$(mktemp); rm -f "$J2"
