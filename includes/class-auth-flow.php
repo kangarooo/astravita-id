@@ -1,0 +1,354 @@
+<?php
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * The Smart-ID steps.
+ *
+ * Register: "I am 16+" + email on wp-login.php?action=register (or the
+ * [astravita_register] shortcode) → email checked and logged → Smart-ID →
+ * account created only if Smart-ID shows the minimum age.
+ * Login:    "Log in with Smart-ID" button → Smart-ID → linked account.
+ * Verify:   a logged-in account (e.g. old password account) links Smart-ID.
+ */
+final class AVID_Auth_Flow {
+
+	/** True while this plugin itself is logging a user in (read by the method guard). */
+	public static bool $logging_in = false;
+
+	public static function init(): void {
+		add_action( 'login_form', array( __CLASS__, 'login_button' ) );
+		add_action( 'register_form', array( __CLASS__, 'register_fields' ) );
+		add_filter( 'registration_errors', array( __CLASS__, 'registration_check' ), 20, 3 );
+		add_action( 'login_form_avid_start', array( __CLASS__, 'start' ) );
+		add_action( 'login_form_avid_callback', array( __CLASS__, 'callback' ) );
+		add_filter( 'wp_login_errors', array( __CLASS__, 'login_messages' ) );
+		add_action( 'show_user_profile', array( __CLASS__, 'profile_box' ) );
+		add_shortcode( 'astravita_register', array( __CLASS__, 'shortcode_register' ) );
+		add_shortcode( 'astravita_login', array( __CLASS__, 'shortcode_login' ) );
+	}
+
+	public static function callback_url(): string {
+		return add_query_arg( 'action', 'avid_callback', wp_login_url() );
+	}
+
+	public static function start_url( string $mode, string $redirect_to = '' ): string {
+		$args = array(
+			'action'   => 'avid_start',
+			'mode'     => $mode,
+			'_wpnonce' => wp_create_nonce( 'avid_start_' . $mode ),
+		);
+		if ( $redirect_to ) {
+			$args['redirect_to'] = rawurlencode( $redirect_to );
+		}
+		return add_query_arg( $args, wp_login_url() );
+	}
+
+	/* ------------------------------------------------------------------ forms */
+
+	public static function login_button(): void {
+		$redirect = isset( $_REQUEST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+		printf(
+			'<p class="avid-smartid" style="margin:0 0 16px"><a class="button button-primary button-large" style="width:100%%;text-align:center" href="%s">%s</a></p>',
+			esc_url( self::start_url( 'login', $redirect ) ),
+			esc_html( AVID_Settings::get( 'button_label' ) )
+		);
+	}
+
+	public static function register_fields(): void {
+		$min = (int) AVID_Settings::get( 'min_age' );
+		?>
+		<p>
+			<label><input type="checkbox" name="avid_adult" value="1"> <?php echo esc_html( sprintf( 'I am %d years old or older', $min ) ); ?></label>
+		</p>
+		<p class="description" style="margin-bottom:16px"><?php echo esc_html( sprintf( 'Next step: confirm with Smart-ID. Your account is created only if Smart-ID shows you are %d or older. We do not store your personal code or birth date.', $min ) ); ?></p>
+		<?php
+	}
+
+	public static function shortcode_register(): string {
+		if ( is_user_logged_in() ) {
+			return '';
+		}
+		ob_start();
+		?>
+		<form class="avid-register" method="post" action="<?php echo esc_url( wp_registration_url() ); ?>">
+			<p><label>Username<br><input type="text" name="user_login" required autocomplete="username"></label></p>
+			<p><label>Email<br><input type="email" name="user_email" required autocomplete="email"></label></p>
+			<?php self::register_fields(); ?>
+			<p><button type="submit"><?php echo esc_html( 'Continue with Smart-ID' ); ?></button></p>
+		</form>
+		<?php
+		return (string) ob_get_clean();
+	}
+
+	public static function shortcode_login(): string {
+		if ( is_user_logged_in() ) {
+			return '';
+		}
+		return sprintf( '<p><a class="button avid-smartid" href="%s">%s</a></p>', esc_url( self::start_url( 'login', get_permalink() ?: '' ) ), esc_html( AVID_Settings::get( 'button_label' ) ) );
+	}
+
+	/* ------------------------------------------------------- registration step */
+
+	/**
+	 * Runs inside WordPress' own registration. Bad email or missing 16+ tick →
+	 * the form shows errors. All good → send to Smart-ID; the account is NOT
+	 * created yet (it is created in callback() after the age check).
+	 */
+	public static function registration_check( WP_Error $errors, string $login, string $email ): WP_Error {
+		$claimed = ! empty( $_POST['avid_adult'] ); // phpcs:ignore WordPress.Security.NonceVerification
+		$check   = AVID_Email_Check::check( $email );
+		AVID_Attempt_Log::add_email_check( $check, $claimed );
+
+		if ( in_array( $check['verdict'], array( 'disposable', 'invalid' ), true ) && AVID_Settings::get( 'block_disposable' ) ) {
+			$errors->add( 'avid_email', 'disposable' === $check['verdict'] ? 'Temporary email addresses cannot be used. Please use your real email.' : 'This email address cannot receive mail. Please check it.' );
+		} elseif ( 'suspicious' === $check['verdict'] ) {
+			$errors->add( 'avid_email', 'This email address looks unusual. Please use your main personal email.' );
+		}
+		if ( ! $claimed ) {
+			$errors->add( 'avid_adult', sprintf( 'You must be %d or older to register. Under %d? Ask a parent to create a kids account for you.', (int) AVID_Settings::get( 'min_age' ), (int) AVID_Settings::get( 'min_age' ) ) );
+		}
+		if ( $errors->has_errors() ) {
+			return $errors;
+		}
+		if ( ! AVID_OIDC::is_configured() ) {
+			$errors->add( 'avid_config', 'Registration is not open yet: Smart-ID is not set up.' );
+			return $errors;
+		}
+
+		$url = AVID_OIDC::authorize_url(
+			array(
+				'mode'          => 'register',
+				'user_login'    => $login,
+				'user_email'    => $email,
+				'claimed_adult' => true,
+				'journey'       => AVID_Attempt_Log::journey(),
+			)
+		);
+		if ( is_wp_error( $url ) ) {
+			$errors->add( 'avid_config', $url->get_error_message() );
+			return $errors;
+		}
+		wp_redirect( $url ); // phpcs:ignore WordPress.Security.SafeRedirect -- broker URL from settings.
+		exit;
+	}
+
+	/* ------------------------------------------------------------ Smart-ID */
+
+	public static function start(): void {
+		$mode = isset( $_GET['mode'] ) ? sanitize_key( $_GET['mode'] ) : 'login';
+		if ( ! in_array( $mode, array( 'login', 'verify' ), true ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ?? '' ) ), 'avid_start_' . $mode ) ) {
+			wp_die( 'Link expired. Please try again.', '', array( 'response' => 403 ) );
+		}
+		if ( 'verify' === $mode && ! is_user_logged_in() ) {
+			auth_redirect();
+		}
+		if ( ! AVID_OIDC::is_configured() ) {
+			wp_die( 'Smart-ID login is not set up yet.' );
+		}
+		$redirect = isset( $_GET['redirect_to'] ) ? wp_validate_redirect( esc_url_raw( wp_unslash( $_GET['redirect_to'] ) ), home_url() ) : home_url();
+		$url      = AVID_OIDC::authorize_url(
+			array(
+				'mode'        => $mode,
+				'user_id'     => get_current_user_id(),
+				'redirect_to' => $redirect,
+				'journey'     => AVID_Attempt_Log::journey(),
+			)
+		);
+		if ( is_wp_error( $url ) ) {
+			wp_die( esc_html( $url->get_error_message() ) );
+		}
+		wp_redirect( $url ); // phpcs:ignore WordPress.Security.SafeRedirect
+		exit;
+	}
+
+	public static function callback(): void {
+		// phpcs:disable WordPress.Security.NonceVerification -- protected by OIDC state.
+		$ctx = AVID_OIDC::take_state( sanitize_key( wp_unslash( $_GET['state'] ?? '' ) ) );
+		if ( ! $ctx ) {
+			self::fail( 'expired' );
+		}
+		$mode = $ctx['mode'];
+
+		if ( ! empty( $_GET['error'] ) ) {
+			AVID_Attempt_Log::add( array( 'step' => 'smartid', 'smartid_result' => 'cancelled', 'claimed_adult' => $ctx['claimed_adult'] ?? null ) );
+			self::fail( 'cancelled', $mode );
+		}
+		$claims = AVID_OIDC::claims( sanitize_text_field( wp_unslash( $_GET['code'] ?? '' ) ), $ctx );
+		// phpcs:enable
+		if ( is_wp_error( $claims ) ) {
+			AVID_Attempt_Log::add( array( 'step' => 'smartid', 'smartid_result' => 'error', 'claimed_adult' => $ctx['claimed_adult'] ?? null ) );
+			self::fail( 'error', $mode );
+		}
+
+		$age_ok = self::age_result( $claims );
+		$sub    = self::subject_hash( $claims );
+		$log    = array(
+			'step'          => 'smartid',
+			'claimed_adult' => $ctx['claimed_adult'] ?? null,
+		);
+
+		if ( null === $age_ok ) {
+			AVID_Attempt_Log::add( $log + array( 'smartid_result' => 'no_age' ) );
+			self::fail( 'no_age', $mode );
+		}
+		if ( false === $age_ok ) {
+			AVID_Attempt_Log::add( $log + array( 'smartid_result' => 'under_age' ) );
+			do_action( 'avid_under_age_attempt', $ctx );
+			self::fail( 'under_age', $mode );
+		}
+
+		$existing = self::user_by_subject( $sub );
+
+		if ( 'verify' === $mode ) {
+			$user_id = (int) $ctx['user_id'];
+			if ( $existing && $existing->ID !== $user_id ) {
+				self::fail( 'linked_elsewhere', $mode );
+			}
+			self::mark_verified( $user_id, $sub );
+			AVID_Attempt_Log::add( $log + array( 'smartid_result' => 'adult', 'user_id' => $user_id ) );
+			self::finish( $user_id, $ctx['redirect_to'] ?? admin_url( 'profile.php' ) );
+		}
+
+		if ( $existing ) {
+			// Login, or a registration by someone who already has an account.
+			AVID_Attempt_Log::add( $log + array( 'smartid_result' => 'adult', 'user_id' => $existing->ID ) );
+			self::mark_verified( $existing->ID, $sub );
+			self::finish( $existing->ID, $ctx['redirect_to'] ?? home_url() );
+		}
+
+		if ( 'login' === $mode ) {
+			AVID_Attempt_Log::add( $log + array( 'smartid_result' => 'adult' ) );
+			self::fail( 'no_account', 'register' );
+		}
+
+		// Register: create the account now.
+		$user_id = self::create_user( (string) $ctx['user_login'], (string) $ctx['user_email'], $claims );
+		if ( is_wp_error( $user_id ) ) {
+			self::fail( 'create_failed', 'register' );
+		}
+		self::mark_verified( $user_id, $sub );
+		AVID_Attempt_Log::add( $log + array( 'smartid_result' => 'adult', 'user_id' => $user_id ) );
+		self::finish( $user_id, home_url() );
+	}
+
+	/** true = old enough, false = too young, null = age unknown. */
+	public static function age_result( array $claims ): ?bool {
+		$min       = (int) AVID_Settings::get( 'min_age' );
+		$birthdate = AVID_Age::parse_birthdate( $claims[ AVID_Settings::get( 'birthdate_claim' ) ?: 'birthdate' ] ?? null );
+		if ( ! $birthdate && ( $code_claim = AVID_Settings::get( 'personal_code_claim' ) ) && ! empty( $claims[ $code_claim ] ) ) {
+			$birthdate = AVID_Age::birthdate_from_personal_code( (string) $claims[ $code_claim ] );
+		}
+		if ( ! $birthdate ) {
+			// Some brokers (e.g. Authentigate) send a ready answer instead.
+			foreach ( array( 'age_over_' . $min, 'over_' . $min ) as $flag ) {
+				if ( isset( $claims[ $flag ] ) ) {
+					return filter_var( $claims[ $flag ], FILTER_VALIDATE_BOOLEAN );
+				}
+			}
+			return null;
+		}
+		return AVID_Age::years_between( $birthdate ) >= $min;
+	}
+
+	/* ---------------------------------------------------------------- users */
+
+	private static function subject_hash( array $claims ): string {
+		return hash_hmac( 'sha256', AVID_Settings::get( 'oidc_issuer' ) . '|' . $claims['sub'], wp_salt( 'secure_auth' ) );
+	}
+
+	private static function user_by_subject( string $hash ): ?WP_User {
+		$users = get_users(
+			array(
+				'meta_key'   => 'avid_subject',
+				'meta_value' => $hash,
+				'number'     => 1,
+			)
+		);
+		return $users[0] ?? null;
+	}
+
+	private static function mark_verified( int $user_id, string $sub ): void {
+		update_user_meta( $user_id, 'avid_subject', $sub );
+		update_user_meta( $user_id, 'avid_age_verified', 1 );
+		update_user_meta( $user_id, 'avid_verified_at', current_time( 'mysql', true ) );
+		update_user_meta( $user_id, 'avid_verified_method', 'smart-id' );
+		do_action( 'avid_user_verified', $user_id );
+	}
+
+	/** @return int|WP_Error */
+	private static function create_user( string $login, string $email, array $claims ) {
+		$login = sanitize_user( $login, true );
+		if ( ! $login || username_exists( $login ) ) {
+			$login = sanitize_user( strtolower( ( $claims['given_name'] ?? 'user' ) . wp_rand( 1000, 9999 ) ), true );
+		}
+		if ( email_exists( $email ) ) {
+			return new WP_Error( 'avid_email_exists', 'Email already registered.' );
+		}
+		$user_id = wp_insert_user(
+			array(
+				'user_login'   => $login,
+				'user_email'   => $email,
+				'user_pass'    => wp_generate_password( 32, true, true ),
+				'first_name'   => sanitize_text_field( $claims['given_name'] ?? '' ),
+				'last_name'    => sanitize_text_field( $claims['family_name'] ?? '' ),
+				'display_name' => sanitize_text_field( trim( ( $claims['given_name'] ?? '' ) . ' ' . ( $claims['family_name'] ?? '' ) ) ) ?: $login,
+				'role'         => get_option( 'default_role', 'subscriber' ),
+			)
+		);
+		if ( ! is_wp_error( $user_id ) ) {
+			wp_new_user_notification( $user_id, null, 'admin' );
+		}
+		return $user_id;
+	}
+
+	private static function finish( int $user_id, string $redirect_to ): never {
+		self::$logging_in = true;
+		wp_set_current_user( $user_id );
+		wp_set_auth_cookie( $user_id, true );
+		do_action( 'wp_login', get_userdata( $user_id )->user_login, get_userdata( $user_id ) );
+		self::$logging_in = false;
+		wp_safe_redirect( wp_validate_redirect( $redirect_to, home_url() ) );
+		exit;
+	}
+
+	private static function fail( string $code, string $mode = 'login' ): never {
+		$url = 'register' === $mode ? wp_registration_url() : wp_login_url();
+		wp_safe_redirect( add_query_arg( 'avid_msg', $code, $url ) );
+		exit;
+	}
+
+	public static function messages(): array {
+		$min = (int) AVID_Settings::get( 'min_age' );
+		return array(
+			'expired'          => 'The Smart-ID step took too long. Please try again.',
+			'cancelled'        => 'Smart-ID was cancelled.',
+			'error'            => 'Smart-ID login failed. Please try again.',
+			'no_age'           => 'Smart-ID did not tell us your age, so we cannot let you in.',
+			'under_age'        => sprintf( 'Smart-ID shows you are under %d. Ask a parent to create a kids account for you.', $min ),
+			'no_account'       => 'You do not have an account yet. Register first – it takes one minute.',
+			'create_failed'    => 'We could not create the account (maybe the email is already registered). Try logging in.',
+			'linked_elsewhere' => 'This Smart-ID is already linked to another account.',
+			'verify_needed'    => 'Please confirm your age with Smart-ID once to continue.',
+			'method_off'       => 'This login method is turned off. Please use Smart-ID.',
+		);
+	}
+
+	public static function login_messages( WP_Error $errors ): WP_Error {
+		$code = isset( $_GET['avid_msg'] ) ? sanitize_key( $_GET['avid_msg'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+		$msgs = self::messages();
+		if ( isset( $msgs[ $code ] ) ) {
+			$errors->add( 'avid_' . $code, esc_html( $msgs[ $code ] ) );
+		}
+		return $errors;
+	}
+
+	public static function profile_box( WP_User $user ): void {
+		echo '<h2>Smart-ID</h2><table class="form-table" role="presentation"><tr><th>Age verified</th><td>';
+		if ( avid_is_verified_adult( $user->ID ) ) {
+			echo esc_html( 'Yes, ' . get_user_meta( $user->ID, 'avid_verified_at', true ) . ' UTC' );
+		} else {
+			printf( '<a class="button" href="%s">%s</a>', esc_url( self::start_url( 'verify', admin_url( 'profile.php' ) ) ), esc_html( 'Confirm my age with Smart-ID' ) );
+		}
+		echo '</td></tr></table>';
+	}
+}

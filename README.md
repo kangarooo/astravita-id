@@ -1,0 +1,50 @@
+# AstraVita ID
+
+WordPress login plugin for the AstraVita social network.
+
+- **Smart-ID login and 16+ check** through any OpenID Connect broker (eID Easy, Dokobit, Signicat, Authentigate). The account is created only after Smart-ID shows the minimum age.
+- **Login method switches:** password, social logins from other plugins, "Smart-ID only", and "verify once, then any method".
+- **Temporary-email blocking:** about 11,700 disposable domains ([disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains), CC0), refreshed weekly. It also checks that the domain can receive mail, looks up how new the domain is (RDAP), and scores how real the name part looks.
+- **Sign-up attempt log** (Users → Sign-up attempts), one row per visitor. It shows:
+  - temp-email tries and the first email, then the email used after;
+  - whether the email looks real or fake, and the domain's age;
+  - whether they ticked "16+" and what Smart-ID returned;
+  - flags such as *Temp email first, then another email*, *Said 16+, Smart-ID shows under age*, *Said 16+, never finished Smart-ID*.
+- **Content gate:** only Smart-ID verified members can post, comment, upload, and post BuddyPress activity or create groups. Everyone else reads. Admins are never limited.
+- **BuddyPress:** uses the normal WordPress login. Its `/register` page is replaced by this registration (setting), or its sign-up email is checked too.
+
+## Setup
+
+1. Activate the plugin. Turn on **Settings → General → Anyone can register**.
+2. **Settings → AstraVita ID**: enter the broker issuer URL, client ID and secret. Register the shown redirect URI with the broker. Set the claim that holds the birth date (often `birthdate`, needs the `profile` scope).
+3. Optional, in `wp-config.php`:
+   ```php
+   define( 'AVID_OIDC_CLIENT_SECRET', '...' ); // keep the secret out of the database
+   define( 'AVID_ADMIN_BYPASS', true );         // emergency admin password login at wp-login.php?admin
+   ```
+4. Front-end pages: shortcodes `[astravita_register]` and `[astravita_login]`.
+
+## Privacy
+
+- The personal code and birth date are never stored. An account stores only `avid_age_verified`, the date, the method, and a salted hash of the broker's subject ID.
+- The attempt log keeps emails for the retention period (default 30 days, then deleted daily). IP addresses and browsers are stored only as salted hashes.
+
+## For other plugins
+
+```php
+avid_is_verified_adult( $user_id ); // bool
+add_action( 'avid_user_verified', fn( $user_id ) => ... );
+add_action( 'avid_under_age_attempt', fn( $context ) => ... );
+```
+
+## Tests
+
+```bash
+wp eval-file wp-content/plugins/astravita-id/tests/test-unit.php
+MOCK_DIR=/tmp/mock php -S 127.0.0.1:8898 tests/mock-oidc.php   # fake broker
+tests/e2e.sh /path/to/wordpress /tmp/mock                       # site on 127.0.0.1:8897
+```
+
+## Not built yet
+
+Passkeys, AI face age check (Level 3), kids accounts created by parents, Postiz sharing (plugin 6). See the Notion spec.

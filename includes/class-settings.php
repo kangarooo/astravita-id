@@ -1,0 +1,179 @@
+<?php
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Settings page: Settings → AstraVita ID.
+ *
+ * Secrets can also come from wp-config.php so they never sit in the database:
+ *   define( 'AVID_OIDC_CLIENT_SECRET', '...' );
+ * Emergency admin password login while "Smart-ID only" is on:
+ *   define( 'AVID_ADMIN_BYPASS', true );
+ */
+final class AVID_Settings {
+
+	const OPTION = 'avid_settings';
+
+	public static function defaults(): array {
+		return array(
+			'method_password'      => 1,
+			'method_social'        => 1,
+			'smartid_only'         => 0,
+			'require_verified'     => 0,
+			'verified_only_content' => 1,
+			'bp_use_avid_signup'   => 1,
+			'min_age'              => 16,
+			'oidc_issuer'          => '',
+			'oidc_client_id'       => '',
+			'oidc_client_secret'   => '',
+			'oidc_scopes'          => 'openid profile',
+			'birthdate_claim'      => 'birthdate',
+			'personal_code_claim'  => '',
+			'button_label'         => 'Log in with Smart-ID',
+			'block_disposable'     => 1,
+			'check_mx'             => 1,
+			'check_domain_age'     => 1,
+			'new_domain_days'      => 60,
+			'suspicious_threshold' => 50,
+			'retention_days'       => 30,
+		);
+	}
+
+	public static function get( string $key ) {
+		$all = wp_parse_args( (array) get_option( self::OPTION, array() ), self::defaults() );
+		if ( 'oidc_client_secret' === $key && defined( 'AVID_OIDC_CLIENT_SECRET' ) ) {
+			return (string) AVID_OIDC_CLIENT_SECRET;
+		}
+		return $all[ $key ] ?? null;
+	}
+
+	public static function init(): void {
+		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
+		add_action( 'admin_init', array( __CLASS__, 'register' ) );
+	}
+
+	public static function menu(): void {
+		add_options_page( 'AstraVita ID', 'AstraVita ID', 'manage_options', 'avid-settings', array( __CLASS__, 'render' ) );
+	}
+
+	public static function register(): void {
+		register_setting(
+			'avid',
+			self::OPTION,
+			array(
+				'type'              => 'array',
+				'sanitize_callback' => array( __CLASS__, 'sanitize' ),
+				'default'           => self::defaults(),
+			)
+		);
+	}
+
+	public static function sanitize( $input ): array {
+		$input = (array) $input;
+		$d     = self::defaults();
+		$out   = array();
+		foreach ( $d as $key => $default ) {
+			if ( is_int( $default ) ) {
+				$out[ $key ] = isset( $input[ $key ] ) ? max( 0, (int) $input[ $key ] ) : ( in_array( $key, array( 'min_age', 'new_domain_days', 'suspicious_threshold', 'retention_days' ), true ) ? $default : 0 );
+			} else {
+				$out[ $key ] = isset( $input[ $key ] ) ? sanitize_text_field( wp_unslash( $input[ $key ] ) ) : $default;
+			}
+		}
+		$out['oidc_issuer'] = esc_url_raw( untrailingslashit( $out['oidc_issuer'] ) );
+		// Keep the stored secret when the field is left empty.
+		if ( '' === $out['oidc_client_secret'] ) {
+			$saved                     = (array) get_option( self::OPTION, array() );
+			$out['oidc_client_secret'] = (string) ( $saved['oidc_client_secret'] ?? '' );
+		}
+		$out['min_age']        = max( 13, min( 21, $out['min_age'] ) );
+		$out['retention_days'] = max( 1, min( 365, $out['retention_days'] ) );
+		delete_transient( 'avid_oidc_discovery' );
+		return $out;
+	}
+
+	public static function render(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		$o        = wp_parse_args( (array) get_option( self::OPTION, array() ), self::defaults() );
+		$name     = self::OPTION;
+		$callback = AVID_Auth_Flow::callback_url();
+		$checkbox = static function ( string $key, string $label, string $help = '' ) use ( $o, $name ) {
+			printf(
+				'<label><input type="checkbox" name="%1$s[%2$s]" value="1" %3$s> %4$s</label>%5$s<br>',
+				esc_attr( $name ),
+				esc_attr( $key ),
+				checked( 1, (int) $o[ $key ], false ),
+				esc_html( $label ),
+				$help ? ' <span class="description">' . esc_html( $help ) . '</span>' : ''
+			);
+		};
+		$text = static function ( string $key, string $label, string $type = 'text', string $help = '' ) use ( $o, $name ) {
+			$value = 'oidc_client_secret' === $key ? '' : $o[ $key ];
+			printf(
+				'<tr><th scope="row"><label for="avid-%2$s">%4$s</label></th><td><input class="regular-text" type="%5$s" id="avid-%2$s" name="%1$s[%2$s]" value="%3$s">%6$s</td></tr>',
+				esc_attr( $name ),
+				esc_attr( $key ),
+				esc_attr( (string) $value ),
+				esc_html( $label ),
+				esc_attr( $type ),
+				$help ? '<p class="description">' . esc_html( $help ) . '</p>' : ''
+			);
+		};
+		?>
+		<div class="wrap">
+			<h1>AstraVita ID</h1>
+			<form method="post" action="options.php">
+				<?php settings_fields( 'avid' ); ?>
+
+				<h2>Login methods</h2>
+				<p><strong>Smart-ID</strong> (and other eIDs your broker offers) is always on.</p>
+				<?php
+				$checkbox( 'method_password', 'Username / email + password' );
+				$checkbox( 'method_social', 'Social logins from other plugins (Google, Facebook, LinkedIn…)' );
+				$checkbox( 'smartid_only', 'Smart-ID only', 'Turns off every other method, registration and password reset.' );
+				$checkbox( 'require_verified', 'Other methods only for Smart-ID verified accounts', 'Prove age once with Smart-ID, then log in any enabled way.' );
+				?>
+				<h2>Content</h2>
+				<?php
+				$checkbox( 'verified_only_content', 'Only Smart-ID verified members can post, comment and upload', 'Everyone else can read. Includes BuddyPress activity, comments and new groups. Admins are never limited.' );
+				$checkbox( 'bp_use_avid_signup', 'BuddyPress: use this registration instead of the BuddyPress sign-up page', 'Recommended, so every new member goes through the email check and Smart-ID.' );
+				?>
+				<p class="description">Emergency admin login while "Smart-ID only" is on: add <code>define( 'AVID_ADMIN_BYPASS', true );</code> to wp-config.php.</p>
+
+				<table class="form-table" role="presentation">
+					<?php $text( 'min_age', 'Minimum age', 'number' ); ?>
+				</table>
+
+				<h2>Smart-ID broker (OpenID Connect)</h2>
+				<p>Works with eID Easy, Dokobit, Signicat, Authentigate or any OpenID Connect provider. Redirect URI to register with the broker: <code><?php echo esc_html( $callback ); ?></code></p>
+				<table class="form-table" role="presentation">
+					<?php
+					$text( 'oidc_issuer', 'Issuer URL', 'url', 'The broker reads /.well-known/openid-configuration from here.' );
+					$text( 'oidc_client_id', 'Client ID' );
+					$text( 'oidc_client_secret', 'Client secret', 'password', defined( 'AVID_OIDC_CLIENT_SECRET' ) ? 'Set in wp-config.php.' : 'Leave empty to keep the saved secret.' );
+					$text( 'oidc_scopes', 'Scopes', 'text', 'Must include the scope that returns the birth date, often "profile".' );
+					$text( 'birthdate_claim', 'Birth date claim', 'text', 'Claim name with the birth date (YYYY-MM-DD).' );
+					$text( 'personal_code_claim', 'Personal code claim (optional)', 'text', 'Fallback when no birth date is returned. Used only to calculate age; never stored.' );
+					$text( 'button_label', 'Button text' );
+					?>
+				</table>
+
+				<h2>Registration protection</h2>
+				<?php
+				$checkbox( 'block_disposable', 'Block temporary / disposable email addresses' );
+				$checkbox( 'check_mx', 'Check that the email domain can receive mail' );
+				$checkbox( 'check_domain_age', 'Look up when the email domain was registered (RDAP)' );
+				?>
+				<table class="form-table" role="presentation">
+					<?php
+					$text( 'new_domain_days', 'Domain counts as "new" if younger than (days)', 'number' );
+					$text( 'suspicious_threshold', 'Suspicion score that blocks sign-up (0–100)', 'number' );
+					$text( 'retention_days', 'Keep sign-up attempt log for (days)', 'number', 'Personal data: keep it short (GDPR).' );
+					?>
+				</table>
+				<?php submit_button(); ?>
+			</form>
+		</div>
+		<?php
+	}
+}
