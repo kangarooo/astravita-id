@@ -39,6 +39,14 @@ final class AVID_Bar {
 		add_action( 'after_setup_theme', array( __CLASS__, 'register_menu' ), 20 );
 		add_action( 'wp_head', array( __CLASS__, 'style' ) );
 		add_action( 'wp_footer', array( __CLASS__, 'render' ) );
+		// Same bar on wp-login.php (WordPress builds that page without the theme).
+		add_action( 'login_head', array( __CLASS__, 'style' ) );
+		add_action( 'login_footer', array( __CLASS__, 'render' ), 99 );
+	}
+
+	/** Whether the bar is shown on this page; themes hide their own header when it is. */
+	public static function active(): bool {
+		return self::show();
 	}
 
 	public static function register_menu(): void {
