@@ -60,14 +60,14 @@ final class AVID_Auth_Flow {
 		$min = (int) AVID_Settings::get( 'min_age' );
 		?>
 		<p>
-			<label><input type="checkbox" name="avid_adult" value="1"> <?php echo esc_html( sprintf( 'I am %d years old or older', $min ) ); ?></label>
+			<label><input type="checkbox" name="avid_adult" value="1"> <?php echo esc_html( sprintf( 'I am %d or older', $min ) ); ?></label>
 		</p>
-		<p class="description" style="margin-bottom:16px">
+		<p class="description avid-note">
 			<?php
 			echo esc_html(
 				AVID_Kids::theatre_mode()
-					? sprintf( 'Next step: confirm with Smart-ID. Under %d? Leave the box empty: you get a kids account for the AstraVita theatre. We do not store your personal code or birth date.', $min )
-					: sprintf( 'Next step: confirm with Smart-ID. Your account is created only if Smart-ID shows you are %d or older. We do not store your personal code or birth date.', $min )
+					? sprintf( 'Next: confirm with Smart-ID. Under %d? Leave it empty for a kids theatre account. We never store your personal code or birth date.', $min )
+					: sprintf( 'Next: confirm with Smart-ID (%d+ only). We never store your personal code or birth date.', $min )
 			);
 			?>
 		</p>
