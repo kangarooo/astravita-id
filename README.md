@@ -3,7 +3,11 @@
 WordPress login plugin for the AstraVita social network.
 
 - **Smart-ID login and 16+ check** through any OpenID Connect broker (eID Easy, Dokobit, Signicat, Authentigate). The account is created only after Smart-ID shows the minimum age.
-- **Login method switches:** password, social logins from other plugins, "Smart-ID only", and "verify once, then any method".
+- **Login options on `wp-login.php`**, each switched on in the settings: Smart-ID (always), Google, Microsoft, Facebook, LinkedIn, GitHub, X, Discord, an email login link (no password), and username + password. "Smart-ID only" hides all the others.
+  - A social account never creates an account. A Smart-ID verified 16+ member connects it once under **Profile → My login connections**, then logs in with one click. Kids accounts cannot connect.
+  - Only a salted hash of the social account's id is stored: no email, name or photo. Only the member sees their connections, and can disconnect them.
+  - The email link works once, for 15 minutes, and only for verified accounts. The page gives the same answer for any email, so it doesn't reveal who has an account.
+- **Other switches:** social logins from other plugins (Nextend etc.), and "verify once, then any method".
 - **Temporary-email blocking:** about 11,700 disposable domains ([disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains), CC0), refreshed weekly. It also checks that the domain can receive mail, looks up how new the domain is (RDAP), and scores how real the name part looks.
 - **Sign-up attempt log** (Users → Sign-up attempts), one row per visitor. It shows:
   - temp-email tries and the first email, then the email used after;
@@ -31,7 +35,8 @@ WordPress login plugin for the AstraVita social network.
    define( 'AVID_OIDC_CLIENT_SECRET', '...' ); // keep the secret out of the database
    define( 'AVID_ADMIN_BYPASS', true );         // emergency admin password login at wp-login.php?admin
    ```
-4. Front-end pages: shortcodes `[astravita_register]` and `[astravita_login]`.
+4. Social logins: in the settings, switch a provider on and enter its Client ID and secret (where to get them is shown next to each). Register the one return URL shown there (`wp-login.php?action=avid_social_cb`) with every provider. Secrets can go in `wp-config.php` instead, e.g. `define( 'AVID_GOOGLE_SECRET', '...' );`.
+5. Front-end pages: shortcodes `[astravita_register]` and `[astravita_login]`.
 
 ## Privacy
 
@@ -52,6 +57,7 @@ add_action( 'avid_under_age_attempt', fn( $context ) => ... );
 wp eval-file wp-content/plugins/astravita-id/tests/test-unit.php
 MOCK_DIR=/tmp/mock php -S 127.0.0.1:8898 tests/mock-oidc.php   # fake broker
 tests/e2e.sh /path/to/wordpress /tmp/mock                       # site on 127.0.0.1:8897
+tests/e2e-social.sh /path/to/wordpress /tmp/mock                # needs tests/mu-social-mock.php in mu-plugins
 tests/e2e-multisite.sh /path/to/multisite /tmp/mock <server-ip>  # subdomain network avtest.test
 ```
 
@@ -59,4 +65,4 @@ Multisite needs port 80 (WordPress refuses network URLs with a port). Running it
 
 ## Not built yet
 
-Passkeys, AI face age check (Level 3), the Story Theatre content engine (plugin 7), parent links for kids accounts, Postiz sharing (plugin 6). See the Notion spec.
+Apple, Bluesky and Telegram logins, passkeys, AI face age check (Level 3), the Story Theatre content engine (plugin 7), parent links for kids accounts, Postiz sharing (plugin 6). See the Notion spec.

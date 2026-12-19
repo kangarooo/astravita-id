@@ -69,7 +69,7 @@ final class AVID_Method_Guard {
 		if ( $bypass_hint && isset( $_GET['admin'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
 			return; // wp-login.php?admin shows the password form for the emergency admin login.
 		}
-		echo '<style>#loginform > p:not(.avid-smartid), #loginform .user-pass-wrap, #loginform .forgetmenot, #nav a[href*="lostpassword"]{display:none!important}</style>';
+		echo '<style>#loginform > p, #loginform .user-pass-wrap, #loginform .forgetmenot, #nav a[href*="lostpassword"]{display:none!important}</style>';
 	}
 
 	public static function allow_reset( $allow, $user_id ) {

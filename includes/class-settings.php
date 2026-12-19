@@ -44,7 +44,19 @@ final class AVID_Settings {
 			'ms_site_equals_username' => 1,
 			'ms_free_themes'          => '',
 			'bp_share_to_site'        => 1,
-		);
+			'magic_link'              => 0,
+		) + self::provider_defaults();
+	}
+
+	/** sp_google_on / sp_google_id / sp_google_secret … for every built-in social login. */
+	public static function provider_defaults(): array {
+		$out = array();
+		foreach ( array_keys( AVID_Social::providers() ) as $k ) {
+			$out[ 'sp_' . $k . '_on' ]     = 0;
+			$out[ 'sp_' . $k . '_id' ]     = '';
+			$out[ 'sp_' . $k . '_secret' ] = '';
+		}
+		return $out;
 	}
 
 	/** Saved values: one network-wide option on Multisite, a normal option otherwise. */
@@ -114,10 +126,12 @@ final class AVID_Settings {
 		}
 		$out['kids_mode']   = in_array( $out['kids_mode'], array( 'theatre', 'block' ), true ) ? $out['kids_mode'] : 'theatre';
 		$out['oidc_issuer'] = esc_url_raw( untrailingslashit( $out['oidc_issuer'] ) );
-		// Keep the stored secret when the field is left empty.
-		if ( '' === $out['oidc_client_secret'] ) {
-			$saved                     = self::stored();
-			$out['oidc_client_secret'] = (string) ( $saved['oidc_client_secret'] ?? '' );
+		// Keep a stored secret when its field is left empty.
+		$saved = self::stored();
+		foreach ( array_keys( $out ) as $key ) {
+			if ( str_ends_with( $key, '_secret' ) && '' === $out[ $key ] ) {
+				$out[ $key ] = (string) ( $saved[ $key ] ?? '' );
+			}
 		}
 		$out['min_age']        = max( 13, min( 21, $out['min_age'] ) );
 		$out['retention_days'] = max( 1, min( 365, $out['retention_days'] ) );
@@ -144,7 +158,7 @@ final class AVID_Settings {
 			);
 		};
 		$text = static function ( string $key, string $label, string $type = 'text', string $help = '' ) use ( $o, $name ) {
-			$value = 'oidc_client_secret' === $key ? '' : $o[ $key ];
+			$value = str_ends_with( $key, '_secret' ) ? '' : $o[ $key ];
 			printf(
 				'<tr><th scope="row"><label for="avid-%2$s">%4$s</label></th><td><input class="regular-text" type="%5$s" id="avid-%2$s" name="%1$s[%2$s]" value="%3$s">%6$s</td></tr>',
 				esc_attr( $name ),
@@ -168,10 +182,28 @@ final class AVID_Settings {
 				<p><strong>Smart-ID</strong> (and other eIDs your broker offers) is always on.</p>
 				<?php
 				$checkbox( 'method_password', 'Username / email + password' );
-				$checkbox( 'method_social', 'Social logins from other plugins (Google, Facebook, LinkedIn…)' );
+				$checkbox( 'magic_link', 'Email login link (no password)', 'Only for Smart-ID verified accounts. The link works once, for 15 minutes.' );
+				$checkbox( 'method_social', 'Social logins from other plugins (Nextend etc.)', 'The built-in social logins below have their own switches.' );
 				$checkbox( 'smartid_only', 'Smart-ID only', 'Turns off every other method, registration and password reset.' );
 				$checkbox( 'require_verified', 'Other methods only for Smart-ID verified accounts', 'Prove age once with Smart-ID, then log in any enabled way.' );
 				?>
+				<h2>Social logins (built in)</h2>
+				<p>Members link these in their profile after Smart-ID, then log in with one click. They never create new accounts. Return URL to register with every provider: <code><?php echo esc_html( AVID_Social::callback_url() ); ?></code></p>
+				<table class="form-table" role="presentation">
+					<?php foreach ( AVID_Social::providers() as $k => $p ) : ?>
+						<tr>
+							<th scope="row"><?php echo esc_html( $p['label'] ); ?></th>
+							<td>
+								<label><input type="checkbox" name="<?php echo esc_attr( $name ); ?>[sp_<?php echo esc_attr( $k ); ?>_on]" value="1" <?php checked( 1, (int) $o[ 'sp_' . $k . '_on' ] ); ?>> On</label>
+								<input class="regular-text" type="text" placeholder="Client ID" name="<?php echo esc_attr( $name ); ?>[sp_<?php echo esc_attr( $k ); ?>_id]" value="<?php echo esc_attr( $o[ 'sp_' . $k . '_id' ] ); ?>">
+								<input class="regular-text" type="password" placeholder="<?php echo esc_attr( '' !== AVID_Social::secret( $k ) ? 'Secret saved (leave empty to keep)' : 'Client secret' ); ?>" name="<?php echo esc_attr( $name ); ?>[sp_<?php echo esc_attr( $k ); ?>_secret]" value="" autocomplete="new-password">
+								<p class="description"><?php echo esc_html( 'Get keys: ' . $p['docs'] . '. Or set AVID_' . strtoupper( $k ) . '_SECRET in wp-config.php.' ); ?></p>
+							</td>
+						</tr>
+					<?php endforeach; ?>
+				</table>
+				<p class="description">Planned later: Apple, Bluesky, Telegram, passkeys.</p>
+
 				<h2>Content</h2>
 				<?php
 				$checkbox( 'verified_only_content', 'Only Smart-ID verified members can post, comment and upload', 'Everyone else can read. Includes BuddyPress activity, comments and new groups. Admins are never limited.' );

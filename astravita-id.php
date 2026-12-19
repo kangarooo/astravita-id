@@ -3,7 +3,7 @@
  * Plugin Name:       AstraVita ID
  * Network:           true
  * Description:       Smart-ID login with 16+ age verification, switchable login methods, temporary-email blocking and a log of suspicious sign-up attempts.
- * Version:           0.3.0
+ * Version:           0.4.0
  * Requires at least: 6.4
  * Requires PHP:      8.1
  * Author:            AstraVita
@@ -13,7 +13,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-const AVID_VERSION = '0.3.0';
+const AVID_VERSION = '0.4.0';
 const AVID_FILE    = __FILE__;
 define( 'AVID_DIR', plugin_dir_path( __FILE__ ) );
 define( 'AVID_URL', plugin_dir_url( __FILE__ ) );
@@ -24,6 +24,8 @@ require_once AVID_DIR . 'includes/class-email-check.php';
 require_once AVID_DIR . 'includes/class-attempt-log.php';
 require_once AVID_DIR . 'includes/class-oidc.php';
 require_once AVID_DIR . 'includes/class-auth-flow.php';
+require_once AVID_DIR . 'includes/class-social.php';
+require_once AVID_DIR . 'includes/class-magic-link.php';
 require_once AVID_DIR . 'includes/class-method-guard.php';
 require_once AVID_DIR . 'includes/class-admin-report.php';
 require_once AVID_DIR . 'includes/class-content-gate.php';
@@ -41,6 +43,8 @@ final class AVID_Plugin {
 		AVID_Settings::init();
 		AVID_Auth_Flow::init();
 		AVID_Method_Guard::init();
+		AVID_Social::init();
+		AVID_Magic_Link::init();
 		AVID_Admin_Report::init();
 		AVID_BuddyPress::init();
 		AVID_Multisite::init();

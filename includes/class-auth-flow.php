@@ -17,6 +17,7 @@ final class AVID_Auth_Flow {
 
 	public static function init(): void {
 		add_action( 'login_form', array( __CLASS__, 'login_button' ) );
+		add_action( 'login_head', array( __CLASS__, 'login_style' ) );
 		add_action( 'register_form', array( __CLASS__, 'register_fields' ) );
 		add_filter( 'registration_errors', array( __CLASS__, 'registration_check' ), 20, 3 );
 		add_action( 'login_form_avid_start', array( __CLASS__, 'start' ) );
@@ -47,13 +48,61 @@ final class AVID_Auth_Flow {
 
 	/* ------------------------------------------------------------------ forms */
 
+	/**
+	 * All login options on wp-login.php, above the password fields:
+	 * Smart-ID, then the switched-on social accounts, then the email link,
+	 * then "or with password" (only when password login is on).
+	 */
 	public static function login_button(): void {
 		$redirect = isset( $_REQUEST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+		echo '<div class="avid-methods">';
 		printf(
-			'<p class="avid-smartid" style="margin:0 0 16px"><a class="button button-primary button-large" style="width:100%%;text-align:center" href="%s">%s</a></p>',
+			'<p class="avid-smartid"><a class="avid-btn avid-primary" href="%s">%s</a></p>',
 			esc_url( self::start_url( 'login', $redirect ) ),
 			esc_html( AVID_Settings::get( 'button_label' ) )
 		);
+		$social = AVID_Social::enabled_keys();
+		if ( $social ) {
+			echo '<p class="avid-social">';
+			foreach ( $social as $k ) {
+				$p = AVID_Social::providers()[ $k ];
+				printf(
+					'<a class="avid-btn avid-p-%1$s" href="%2$s"><span class="avid-dot" style="background:%3$s"></span>%4$s</a>',
+					esc_attr( $k ),
+					esc_url( AVID_Social::start_url( $k, 'login', $redirect ) ),
+					esc_attr( $p['color'] ),
+					esc_html( $p['label'] )
+				);
+			}
+			echo '</p><p class="avid-hint">' . esc_html( 'Social accounts work after you link them in your profile (Smart-ID first).' ) . '</p>';
+		}
+		if ( AVID_Magic_Link::enabled() ) {
+			printf( '<p class="avid-magic"><a class="avid-btn" href="%s">%s</a></p>', esc_url( AVID_Magic_Link::url() ), esc_html( 'Email me a login link' ) );
+		}
+		if ( AVID_Method_Guard::password_allowed() ) {
+			echo '<p class="avid-or"><span>' . esc_html( 'or with password' ) . '</span></p>';
+		}
+		echo '</div>';
+	}
+
+	/** Puts the options block first in the login form and styles the buttons. */
+	public static function login_style(): void {
+		?>
+		<style>
+		#loginform{display:flex;flex-direction:column}
+		#loginform .avid-methods{order:-1;margin-bottom:4px}
+		#loginform .avid-methods p{margin:0 0 8px;position:static}
+		#loginform .avid-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:40px;padding:0 12px;box-sizing:border-box;border:1px solid #8c8f94;border-radius:4px;background:#fff;color:#1d2327;font-size:14px;line-height:1.2;text-decoration:none;float:none;position:static}
+		#loginform .avid-btn:hover,#loginform .avid-btn:focus{border-color:#2271b1;color:#2271b1}
+		#loginform .avid-primary{background:#2271b1;border-color:#2271b1;color:#fff;font-weight:600}
+		#loginform .avid-primary:hover,#loginform .avid-primary:focus{background:#135e96;color:#fff}
+		#loginform .avid-social{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+		#loginform .avid-dot{width:10px;height:10px;border-radius:50%;flex:none}
+		#loginform .avid-hint{font-size:12px;color:#646970}
+		#loginform .avid-or{display:flex;align-items:center;gap:8px;color:#646970;font-size:12px;margin:12px 0 16px}
+		#loginform .avid-or:before,#loginform .avid-or:after{content:"";flex:1;border-top:1px solid #dcdcde}
+		</style>
+		<?php
 	}
 
 	public static function register_fields(): void {
@@ -364,6 +413,12 @@ final class AVID_Auth_Flow {
 			'linked_elsewhere' => 'This Smart-ID is already linked to another account.',
 			'verify_needed'    => 'Please confirm your age with Smart-ID once to continue.',
 			'method_off'       => 'This login method is turned off. Please use Smart-ID.',
+			'social_cancelled' => 'The social login was cancelled.',
+			'social_error'     => 'The social login failed. Please try again.',
+			'social_not_linked' => 'This account is not linked yet. Log in with Smart-ID first, then connect it in your profile under "My login connections".',
+			'social_linked_elsewhere' => 'This social account is already linked to another AstraVita account.',
+			'link_not_allowed' => 'Only Smart-ID verified members (16+) can connect social accounts.',
+			'magic_invalid'    => 'This login link has expired or was already used. Ask for a new one.',
 			'site_failed'      => 'Your site could not be created. Only Smart-ID verified members (16+) without a site can create one.',
 		);
 	}

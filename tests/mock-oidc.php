@@ -72,6 +72,43 @@ switch ( $path ) {
 		echo (string) @file_get_contents( "$dir/token-$token.json" );
 		break;
 
+	// Fake social provider (Google/X/… style OAuth 2). Identity in $MOCK_DIR/social.json,
+	// e.g. {"sub":"g-111"} or {"error":"access_denied"}.
+	case '/social/authorize':
+		$next = json_decode( (string) @file_get_contents( "$dir/social.json" ), true ) ?: array();
+		$back = $_GET['redirect_uri'] . ( str_contains( $_GET['redirect_uri'], '?' ) ? '&' : '?' );
+		if ( ! empty( $next['error'] ) ) {
+			header( 'Location: ' . $back . http_build_query( array( 'error' => $next['error'], 'state' => $_GET['state'] ) ) );
+			break;
+		}
+		$code = bin2hex( random_bytes( 8 ) );
+		file_put_contents( "$dir/scode-$code.json", json_encode( array( 'identity' => $next, 'challenge' => $_GET['code_challenge'] ?? '' ) ) );
+		header( 'Location: ' . $back . http_build_query( array( 'code' => $code, 'state' => $_GET['state'] ) ) );
+		break;
+
+	case '/social/token':
+		$saved  = json_decode( (string) @file_get_contents( "$dir/scode-" . basename( $_POST['code'] ?? '' ) . '.json' ), true );
+		$secret = $_POST['client_secret'] ?? '';
+		if ( '' === $secret && str_starts_with( $_SERVER['HTTP_AUTHORIZATION'] ?? '', 'Basic ' ) ) {
+			$secret = explode( ':', base64_decode( substr( $_SERVER['HTTP_AUTHORIZATION'], 6 ) ), 2 )[1] ?? '';
+		}
+		$pkce_ok = '' === $saved['challenge'] || $b64( hash( 'sha256', $_POST['code_verifier'] ?? '', true ) ) === $saved['challenge'];
+		if ( ! $saved || 'test-secret' !== $secret || ! $pkce_ok ) {
+			http_response_code( 400 );
+			echo json_encode( array( 'error' => 'invalid_grant' ) );
+			break;
+		}
+		$token = bin2hex( random_bytes( 8 ) );
+		file_put_contents( "$dir/stoken-$token.json", json_encode( $saved['identity'] ) );
+		echo json_encode( array( 'access_token' => $token, 'token_type' => 'Bearer' ) );
+		break;
+
+	case '/social/userinfo':
+		$token = basename( substr( $_SERVER['HTTP_AUTHORIZATION'] ?? '', 7 ) );
+		$id    = json_decode( (string) @file_get_contents( "$dir/stoken-$token.json" ), true ) ?: array();
+		echo json_encode( isset( $_GET['nested'] ) ? array( 'data' => array( 'id' => $id['sub'] ?? null ) ) : $id );
+		break;
+
 	default:
 		http_response_code( 404 );
 }
