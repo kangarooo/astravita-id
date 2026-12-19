@@ -16,7 +16,7 @@ final class AVID_Attempt_Log {
 
 	public static function table(): string {
 		global $wpdb;
-		return $wpdb->prefix . 'avid_attempts';
+		return $wpdb->base_prefix . 'avid_attempts'; // One table for the whole network.
 	}
 
 	public static function install(): void {
@@ -48,11 +48,11 @@ final class AVID_Attempt_Log {
 				KEY ip_hash (ip_hash)
 			) $charset;"
 		);
-		update_option( 'avid_db_version', self::DB_VERSION );
+		update_site_option( 'avid_db_version', self::DB_VERSION );
 	}
 
 	public static function maybe_upgrade(): void {
-		if ( get_option( 'avid_db_version' ) !== self::DB_VERSION ) {
+		if ( get_site_option( 'avid_db_version' ) !== self::DB_VERSION ) {
 			self::install();
 		}
 	}

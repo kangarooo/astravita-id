@@ -14,7 +14,7 @@ final class AVID_OIDC {
 
 	/** @return array<string,mixed>|WP_Error */
 	public static function discovery() {
-		$cached = get_transient( 'avid_oidc_discovery' );
+		$cached = get_site_transient( 'avid_oidc_discovery' );
 		if ( is_array( $cached ) ) {
 			return $cached;
 		}
@@ -27,7 +27,7 @@ final class AVID_OIDC {
 		if ( empty( $data['authorization_endpoint'] ) || empty( $data['token_endpoint'] ) ) {
 			return new WP_Error( 'avid_discovery', 'The Smart-ID broker settings could not be loaded.' );
 		}
-		set_transient( 'avid_oidc_discovery', $data, 12 * HOUR_IN_SECONDS );
+		set_site_transient( 'avid_oidc_discovery', $data, 12 * HOUR_IN_SECONDS );
 		return $data;
 	}
 
@@ -45,7 +45,7 @@ final class AVID_OIDC {
 		$state    = bin2hex( random_bytes( 16 ) );
 		$nonce    = bin2hex( random_bytes( 16 ) );
 		$verifier = rtrim( strtr( base64_encode( random_bytes( 48 ) ), '+/', '-_' ), '=' );
-		set_transient( 'avid_state_' . $state, array_merge( $context, compact( 'nonce', 'verifier' ) ), 15 * MINUTE_IN_SECONDS );
+		set_site_transient( 'avid_state_' . $state, array_merge( $context, compact( 'nonce', 'verifier' ) ), 15 * MINUTE_IN_SECONDS );
 
 		return add_query_arg(
 			array_map(
@@ -70,8 +70,8 @@ final class AVID_OIDC {
 		if ( ! preg_match( '/^[a-f0-9]{32}$/', $state ) ) {
 			return null;
 		}
-		$ctx = get_transient( 'avid_state_' . $state );
-		delete_transient( 'avid_state_' . $state );
+		$ctx = get_site_transient( 'avid_state_' . $state );
+		delete_site_transient( 'avid_state_' . $state );
 		return is_array( $ctx ) ? $ctx : null;
 	}
 
@@ -165,11 +165,11 @@ final class AVID_OIDC {
 		if ( empty( $d['jwks_uri'] ) ) {
 			return null;
 		}
-		$keys = get_transient( 'avid_oidc_jwks' );
+		$keys = get_site_transient( 'avid_oidc_jwks' );
 		if ( ! is_array( $keys ) || ( $kid && ! in_array( $kid, array_column( $keys, 'kid' ), true ) ) ) {
 			$response = wp_remote_get( $d['jwks_uri'], array( 'timeout' => 10 ) );
 			$keys     = is_wp_error( $response ) ? array() : (array) ( json_decode( wp_remote_retrieve_body( $response ), true )['keys'] ?? array() );
-			set_transient( 'avid_oidc_jwks', $keys, 12 * HOUR_IN_SECONDS );
+			set_site_transient( 'avid_oidc_jwks', $keys, 12 * HOUR_IN_SECONDS );
 		}
 		foreach ( $keys as $key ) {
 			if ( 'RSA' === ( $key['kty'] ?? '' ) && ( ! $kid || ( $key['kid'] ?? null ) === $kid ) && ! empty( $key['n'] ) && ! empty( $key['e'] ) ) {

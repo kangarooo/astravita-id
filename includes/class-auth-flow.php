@@ -27,8 +27,10 @@ final class AVID_Auth_Flow {
 		add_shortcode( 'astravita_login', array( __CLASS__, 'shortcode_login' ) );
 	}
 
+	/** One return address for the whole network: register only this with the broker. */
 	public static function callback_url(): string {
-		return add_query_arg( 'action', 'avid_callback', wp_login_url() );
+		$login = is_multisite() ? network_site_url( 'wp-login.php', 'login' ) : wp_login_url();
+		return add_query_arg( 'action', 'avid_callback', $login );
 	}
 
 	public static function start_url( string $mode, string $redirect_to = '' ): string {
@@ -228,7 +230,9 @@ final class AVID_Auth_Flow {
 		}
 		self::mark_verified( $user_id, $sub );
 		AVID_Attempt_Log::add( $log + array( 'smartid_result' => 'adult', 'user_id' => $user_id ) );
-		self::finish( $user_id, home_url() );
+		/** Multisite: creates the member's own site. Filter the landing page via 'avid_after_register_url'. */
+		do_action( 'avid_user_registered', $user_id, $ctx );
+		self::finish( $user_id, (string) apply_filters( 'avid_after_register_url', home_url(), $user_id, $ctx ) );
 	}
 
 	/** true = old enough, false = too young, null = age unknown. */
@@ -312,7 +316,7 @@ final class AVID_Auth_Flow {
 	}
 
 	private static function fail( string $code, string $mode = 'login' ): never {
-		$url = 'register' === $mode ? wp_registration_url() : wp_login_url();
+		$url = 'register' === $mode ? ( is_multisite() ? network_site_url( 'wp-signup.php' ) : wp_registration_url() ) : wp_login_url();
 		wp_safe_redirect( add_query_arg( 'avid_msg', $code, $url ) );
 		exit;
 	}

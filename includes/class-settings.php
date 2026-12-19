@@ -35,11 +35,21 @@ final class AVID_Settings {
 			'new_domain_days'      => 60,
 			'suspicious_threshold' => 50,
 			'retention_days'       => 30,
+			// Multisite network.
+			'ms_auto_site'            => 1,
+			'ms_site_equals_username' => 1,
+			'ms_network_bar'          => 1,
+			'bp_share_to_site'        => 1,
 		);
 	}
 
+	/** Saved values: one network-wide option on Multisite, a normal option otherwise. */
+	public static function stored(): array {
+		return (array) ( is_multisite() ? get_site_option( self::OPTION, array() ) : get_option( self::OPTION, array() ) );
+	}
+
 	public static function get( string $key ) {
-		$all = wp_parse_args( (array) get_option( self::OPTION, array() ), self::defaults() );
+		$all = wp_parse_args( self::stored(), self::defaults() );
 		if ( 'oidc_client_secret' === $key && defined( 'AVID_OIDC_CLIENT_SECRET' ) ) {
 			return (string) AVID_OIDC_CLIENT_SECRET;
 		}
@@ -47,12 +57,32 @@ final class AVID_Settings {
 	}
 
 	public static function init(): void {
+		if ( is_multisite() ) {
+			add_action( 'network_admin_menu', array( __CLASS__, 'network_menu' ) );
+			add_action( 'network_admin_edit_avid_settings', array( __CLASS__, 'network_save' ) );
+			return;
+		}
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
 		add_action( 'admin_init', array( __CLASS__, 'register' ) );
 	}
 
 	public static function menu(): void {
 		add_options_page( 'AstraVita ID', 'AstraVita ID', 'manage_options', 'avid-settings', array( __CLASS__, 'render' ) );
+	}
+
+	/** Multisite: Network Admin → Settings → AstraVita ID. */
+	public static function network_menu(): void {
+		add_submenu_page( 'settings.php', 'AstraVita ID', 'AstraVita ID', 'manage_network_options', 'avid-settings', array( __CLASS__, 'render' ) );
+	}
+
+	public static function network_save(): void {
+		if ( ! current_user_can( 'manage_network_options' ) ) {
+			wp_die( 'Not allowed.', '', array( 'response' => 403 ) );
+		}
+		check_admin_referer( 'avid_settings' );
+		update_site_option( self::OPTION, self::sanitize( $_POST[ self::OPTION ] ?? array() ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- sanitize() below.
+		wp_safe_redirect( add_query_arg( array( 'page' => 'avid-settings', 'updated' => 'true' ), network_admin_url( 'settings.php' ) ) );
+		exit;
 	}
 
 	public static function register(): void {
@@ -81,20 +111,21 @@ final class AVID_Settings {
 		$out['oidc_issuer'] = esc_url_raw( untrailingslashit( $out['oidc_issuer'] ) );
 		// Keep the stored secret when the field is left empty.
 		if ( '' === $out['oidc_client_secret'] ) {
-			$saved                     = (array) get_option( self::OPTION, array() );
+			$saved                     = self::stored();
 			$out['oidc_client_secret'] = (string) ( $saved['oidc_client_secret'] ?? '' );
 		}
 		$out['min_age']        = max( 13, min( 21, $out['min_age'] ) );
 		$out['retention_days'] = max( 1, min( 365, $out['retention_days'] ) );
-		delete_transient( 'avid_oidc_discovery' );
+		delete_site_transient( 'avid_oidc_discovery' );
 		return $out;
 	}
 
 	public static function render(): void {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		$network = is_multisite();
+		if ( ! current_user_can( $network ? 'manage_network_options' : 'manage_options' ) ) {
 			return;
 		}
-		$o        = wp_parse_args( (array) get_option( self::OPTION, array() ), self::defaults() );
+		$o        = wp_parse_args( self::stored(), self::defaults() );
 		$name     = self::OPTION;
 		$callback = AVID_Auth_Flow::callback_url();
 		$checkbox = static function ( string $key, string $label, string $help = '' ) use ( $o, $name ) {
@@ -122,8 +153,11 @@ final class AVID_Settings {
 		?>
 		<div class="wrap">
 			<h1>AstraVita ID</h1>
-			<form method="post" action="options.php">
-				<?php settings_fields( 'avid' ); ?>
+			<?php if ( $network && isset( $_GET['updated'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification ?>
+				<div class="notice notice-success"><p>Settings saved.</p></div>
+			<?php endif; ?>
+			<form method="post" action="<?php echo esc_url( $network ? network_admin_url( 'edit.php?action=avid_settings' ) : admin_url( 'options.php' ) ); ?>">
+				<?php $network ? wp_nonce_field( 'avid_settings' ) : settings_fields( 'avid' ); ?>
 
 				<h2>Login methods</h2>
 				<p><strong>Smart-ID</strong> (and other eIDs your broker offers) is always on.</p>
@@ -157,6 +191,16 @@ final class AVID_Settings {
 					$text( 'button_label', 'Button text' );
 					?>
 				</table>
+
+				<?php if ( $network ) : ?>
+					<h2>Network (Multisite)</h2>
+					<?php
+					$checkbox( 'ms_auto_site', 'Give every new member their own site named after their username', 'e.g. anna.astravita.pro, created right after Smart-ID.' );
+					$checkbox( 'ms_site_equals_username', 'Members can only create a site with their own username as the address' );
+					$checkbox( 'ms_network_bar', 'Show the AstraVita bar (logo, back to AstraVita, my site) on top of every member site' );
+					$checkbox( 'bp_share_to_site', 'BuddyPress: members can also publish their activity posts on their own site (each member turns it on in their profile)' );
+					?>
+				<?php endif; ?>
 
 				<h2>Registration protection</h2>
 				<?php

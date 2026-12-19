@@ -11,6 +11,14 @@ WordPress login plugin for the AstraVita social network.
   - whether they ticked "16+" and what Smart-ID returned;
   - flags such as *Temp email first, then another email*, *Said 16+, Smart-ID shows under age*, *Said 16+, never finished Smart-ID*.
 - **Content gate:** only Smart-ID verified members can post, comment, upload, and post BuddyPress activity or create groups. Everyone else reads. Admins are never limited.
+- **Multisite (network of sites):** network-activate it.
+  - Sign-up on `wp-signup.php` gets the same steps: email check, 16+ tick, Smart-ID.
+  - Every new member can get their own site, e.g. `anna.astravita.pro`, with the address equal to their username.
+  - Members are admins only of their own site.
+  - The AstraVita bar shows on top of every member site.
+  - Members can also publish their BuddyPress posts on their own site.
+  - Settings are network-wide (Network Admin → Settings → AstraVita ID).
+  - The broker gets one return address on the main site.
 - **BuddyPress:** uses the normal WordPress login. Its `/register` page is replaced by this registration (setting), or its sign-up email is checked too.
 
 ## Setup
@@ -43,7 +51,10 @@ add_action( 'avid_under_age_attempt', fn( $context ) => ... );
 wp eval-file wp-content/plugins/astravita-id/tests/test-unit.php
 MOCK_DIR=/tmp/mock php -S 127.0.0.1:8898 tests/mock-oidc.php   # fake broker
 tests/e2e.sh /path/to/wordpress /tmp/mock                       # site on 127.0.0.1:8897
+tests/e2e-multisite.sh /path/to/multisite /tmp/mock <server-ip>  # subdomain network avtest.test
 ```
+
+Multisite needs port 80 (WordPress refuses network URLs with a port). Running it in a container such as `php:8.3-apache` works.
 
 ## Not built yet
 

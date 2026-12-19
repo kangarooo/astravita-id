@@ -10,10 +10,15 @@ final class AVID_Admin_Report {
 
 	public static function init(): void {
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
+		add_action( 'network_admin_menu', array( __CLASS__, 'network_menu' ) );
 	}
 
 	public static function menu(): void {
 		add_users_page( 'Sign-up attempts', 'Sign-up attempts', 'list_users', 'avid-attempts', array( __CLASS__, 'render' ) );
+	}
+
+	public static function network_menu(): void {
+		add_submenu_page( 'users.php', 'Sign-up attempts', 'Sign-up attempts', 'manage_network_users', 'avid-attempts', array( __CLASS__, 'render' ) );
 	}
 
 	public static function render(): void {

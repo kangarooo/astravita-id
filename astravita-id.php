@@ -1,8 +1,9 @@
 <?php
 /**
  * Plugin Name:       AstraVita ID
+ * Network:           true
  * Description:       Smart-ID login with 16+ age verification, switchable login methods, temporary-email blocking and a log of suspicious sign-up attempts.
- * Version:           0.1.0
+ * Version:           0.2.0
  * Requires at least: 6.4
  * Requires PHP:      8.1
  * Author:            AstraVita
@@ -12,7 +13,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-const AVID_VERSION = '0.1.0';
+const AVID_VERSION = '0.2.0';
 const AVID_FILE    = __FILE__;
 define( 'AVID_DIR', plugin_dir_path( __FILE__ ) );
 define( 'AVID_URL', plugin_dir_url( __FILE__ ) );
@@ -27,6 +28,7 @@ require_once AVID_DIR . 'includes/class-method-guard.php';
 require_once AVID_DIR . 'includes/class-admin-report.php';
 require_once AVID_DIR . 'includes/class-content-gate.php';
 require_once AVID_DIR . 'includes/class-buddypress.php';
+require_once AVID_DIR . 'includes/class-multisite.php';
 
 register_activation_hook( __FILE__, array( 'AVID_Attempt_Log', 'install' ) );
 register_activation_hook( __FILE__, array( 'AVID_Plugin', 'activate' ) );
@@ -40,6 +42,7 @@ final class AVID_Plugin {
 		AVID_Method_Guard::init();
 		AVID_Admin_Report::init();
 		AVID_BuddyPress::init();
+		AVID_Multisite::init();
 		add_action( 'init', array( 'AVID_Content_Gate', 'init' ) );
 		add_action( 'avid_daily', array( 'AVID_Attempt_Log', 'purge_old' ) );
 		add_action( 'avid_weekly', array( 'AVID_Email_Check', 'refresh_blocklist' ) );
