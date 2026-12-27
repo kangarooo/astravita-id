@@ -91,21 +91,39 @@ final class AVID_Magic_Link {
 		);
 	}
 
-	/** wp-login.php?action=avid_magic_go&u=…&t=…: check the token once and log in. */
+	/**
+	 * wp-login.php?action=avid_magic_go&u=…&t=…
+	 *
+	 * Opening the link only shows a "Log in" button; pressing it (POST) uses the
+	 * link up. Mail scanners that open links therefore cannot spend it. A wrong
+	 * token never cancels the real one.
+	 */
 	public static function go(): void {
 		// phpcs:disable WordPress.Security.NonceVerification -- the one-time token is the check.
-		$user_id = isset( $_GET['u'] ) ? absint( $_GET['u'] ) : 0;
-		$token   = isset( $_GET['t'] ) ? sanitize_key( $_GET['t'] ) : '';
+		$user_id = absint( $_REQUEST['u'] ?? 0 );
+		$token   = sanitize_key( $_REQUEST['t'] ?? '' );
 		// phpcs:enable
-		$saved = $user_id ? get_user_meta( $user_id, 'avid_magic', true ) : null;
-		delete_user_meta( $user_id, 'avid_magic' );
-		$user = $user_id ? get_userdata( $user_id ) : false;
-		$ok   = self::enabled() && $user && is_array( $saved ) && $saved['expires'] >= time()
-			&& hash_equals( (string) $saved['hash'], hash_hmac( 'sha256', $token, wp_salt( 'auth' ) ) )
-			&& self::allowed( $user );
-		if ( ! $ok ) {
-			wp_safe_redirect( add_query_arg( 'avid_msg', 'magic_invalid', wp_login_url() ) );
+		$user = self::check( $user_id, $token );
+		if ( ! $user ) {
+			self::invalid();
+		}
+		nocache_headers();
+		if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
+			login_header( 'Log in', '', null );
+			?>
+			<form method="post" action="<?php echo esc_url( add_query_arg( 'action', 'avid_magic_go', wp_login_url() ) ); ?>">
+				<p style="margin-bottom:16px"><?php echo esc_html( sprintf( 'Log in as %s?', $user->user_login ) ); ?></p>
+				<input type="hidden" name="u" value="<?php echo esc_attr( (string) $user_id ); ?>">
+				<input type="hidden" name="t" value="<?php echo esc_attr( $token ); ?>">
+				<p class="submit"><input type="submit" class="button button-primary button-large" value="<?php echo esc_attr( 'Log in' ); ?>"></p>
+			</form>
+			<?php
+			login_footer();
 			exit;
+		}
+		// Only the request that really deletes the token may log in (no double use).
+		if ( ! delete_user_meta( $user_id, 'avid_magic' ) ) {
+			self::invalid();
 		}
 		AVID_Auth_Flow::$logging_in = true;
 		wp_set_current_user( $user->ID );
@@ -113,6 +131,21 @@ final class AVID_Magic_Link {
 		do_action( 'wp_login', $user->user_login, $user );
 		AVID_Auth_Flow::$logging_in = false;
 		wp_safe_redirect( home_url() );
+		exit;
+	}
+
+	/** The user, when the token is right, unexpired and the account may use links. */
+	private static function check( int $user_id, string $token ): ?WP_User {
+		$saved = $user_id ? get_user_meta( $user_id, 'avid_magic', true ) : null;
+		$user  = $user_id ? get_userdata( $user_id ) : false;
+		$ok    = self::enabled() && $user && is_array( $saved ) && $saved['expires'] >= time()
+			&& hash_equals( (string) $saved['hash'], hash_hmac( 'sha256', $token, wp_salt( 'auth' ) ) )
+			&& self::allowed( $user );
+		return $ok ? $user : null;
+	}
+
+	private static function invalid(): never {
+		wp_safe_redirect( add_query_arg( 'avid_msg', 'magic_invalid', wp_login_url() ) );
 		exit;
 	}
 }

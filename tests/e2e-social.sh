@@ -92,7 +92,14 @@ curl -s -b /tmp/avid_jm -c /tmp/avid_jm --data-urlencode avid_email=sara@example
 grep -q 'login link is on its way' /tmp/avid_m.html; check $? 0 "magic link: same answer shown"
 link=$(grep -o 'http[^ ]*avid_magic_go[^ ]*' "$WP_DIR/wp-content/avid-mail.txt")
 check "$(head -1 "$WP_DIR/wp-content/avid-mail.txt")" "sara@example.com" "magic link emailed to sara"
-J=/tmp/avid_j4; rm -f $J; go $J "$link" >/dev/null
+J=/tmp/avid_j4; rm -f $J
+mu=$(echo "$link" | sed 's/.*[?&]u=\([0-9]*\).*/\1/'); mt=$(echo "$link" | sed 's/.*[?&]t=\([a-f0-9]*\).*/\1/')
+url=$(go /tmp/avid_j6 "$SITE/wp-login.php?action=avid_magic_go&u=$mu&t=wrong")
+case "$url" in *magic_invalid*) r=ok;; *) r=$url;; esac; check "$r" ok "wrong token refused"
+go $J "$link" >/dev/null; go $J "$link" >/dev/null
+grep -q 'Log in as sara' /tmp/avid_soc.html; check $? 0 "opening the link (twice, after a wrong try) only asks to confirm"
+grep -q wordpress_logged_in $J; check $? 1 "opening the link alone does not log in"
+curl -s -L -o /dev/null -b $J -c $J -d "u=$mu" -d "t=$mt" "$SITE/wp-login.php?action=avid_magic_go"
 grep -q wordpress_logged_in $J; check $? 0 "magic link logs in"
 url=$(go /tmp/avid_j5 "$link")
 case "$url" in *magic_invalid*) r=ok;; *) r=$url;; esac; check "$r" ok "magic link works only once"

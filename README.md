@@ -6,7 +6,7 @@ WordPress login plugin for the AstraVita social network.
 - **Login options on `wp-login.php`**, each switched on in the settings: Smart-ID (always), Google, Microsoft, Facebook, LinkedIn, GitHub, X, Discord, an email login link (no password), and username + password. "Smart-ID only" hides all the others.
   - A social account never creates an account. A Smart-ID verified 16+ member connects it once under **Profile → My login connections**, then logs in with one click. Kids accounts cannot connect.
   - Only a salted hash of the social account's id is stored: no email, name or photo. Only the member sees their connections, and can disconnect them.
-  - The email link works once, for 15 minutes, and only for verified accounts. The page gives the same answer for any email, so it doesn't reveal who has an account.
+  - The email link works once, for 15 minutes, and only for verified accounts. Opening it shows a "Log in" button, so mail scanners that open links cannot use it up. The page gives the same answer for any email, so it doesn't reveal who has an account.
 - **Other switches:** social logins from other plugins (Nextend etc.), and "verify once, then any method".
 - **Temporary-email blocking:** about 11,700 disposable domains ([disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains), CC0), refreshed weekly. It also checks that the domain can receive mail, looks up how new the domain is (RDAP), and scores how real the name part looks.
 - **Sign-up attempt log** (Users → Sign-up attempts), one row per visitor. It shows:
