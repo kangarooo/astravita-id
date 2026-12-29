@@ -25,6 +25,7 @@ WordPress login plugin for the AstraVita social network.
   - Members can also publish their BuddyPress posts on their own site.
   - Settings are network-wide (Network Admin → Settings → AstraVita ID). The broker gets one return address on the main site.
 - **BuddyPress:** uses the normal WordPress login. Its `/register` page is replaced by this registration (setting), or its sign-up email is checked too.
+  - A second button there, "Register with email and password", opens the BuddyPress form (setting, on by default; needs password login on). It asks for the 16+ tick and checks the email. Those members can read; posting and an own site need Smart-ID, so the BuddyPress form never creates a site.
 
 ## Setup
 
