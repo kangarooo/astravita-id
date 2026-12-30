@@ -100,39 +100,81 @@ final class AVID_BuddyPress {
 		}
 	}
 
-	/** The name as a network allows it: "Jānis B." → "janisb". A single site allows more, so nothing changes there. */
+	/** The name as a network allows it: "Jānis B." → "janisb", "Jānis.Bērziņš" → "janis-berzins". A single site allows more, so nothing changes there. */
 	public static function tidy_username( $name ) {
-		return is_multisite() && is_string( $name ) ? (string) preg_replace( '/[^a-z0-9]/', '', strtolower( remove_accents( wp_unslash( $name ) ) ) ) : $name;
+		if ( ! is_multisite() || ! is_string( $name ) ) {
+			return $name;
+		}
+		$name = str_replace( '.', '-', strtolower( remove_accents( wp_unslash( $name ) ) ) );
+		$name = (string) preg_replace( '/[^a-z0-9-]/', '', $name );
+		return trim( (string) preg_replace( '/-{2,}/', '-', $name ), '-' );
 	}
 
-	/** Corrects the username while it is typed and says why, instead of an error after submitting. */
+	/**
+	 * Puts the Name field first and suggests a username from it ("Jānis Bērziņš" →
+	 * "janis-berzins") until the person types their own. Corrects the username while
+	 * it is typed and says why, instead of an error after submitting.
+	 */
 	public static function username_help(): void {
 		if ( ! is_multisite() ) {
 			return;
 		}
+		$name_field = bp_is_active( 'xprofile' ) ? 'field_' . (int) bp_xprofile_fullname_field_id() : '';
 		?>
-		<p id="avid-name-help" role="status" hidden><?php esc_html_e( 'Usernames can only contain lowercase letters (a-z) and numbers.' ); // phpcs:ignore WordPress.WP.I18n -- WordPress' own text and translation. ?></p>
-		<style>#avid-name-help{margin:6px 0 12px;font-size:.9em;font-weight:600;color:inherit}#avid-name-help::before{content:"\2139\FE0E\00A0"}#avid-name-help[hidden]{display:none}</style>
+		<p id="avid-name-help" role="status" hidden><?php echo esc_html( AVID_Multisite::name_rule() ); ?></p>
+		<style>#avid-name-help{margin:6px 0 12px;font-size:.9em;font-weight:600;color:inherit}#avid-name-help::before{content:"\2139\FE0E\00A0"}#avid-name-help[hidden],#profile-details-section[hidden]{display:none}#register-page #basic-details-section>.editfield{margin:16px 0}</style>
 		<script>
 		(function () {
 			var field = document.querySelector('#register-page [name="signup_username"], form [name="signup_username"]');
 			var help = document.getElementById('avid-name-help');
+			var dotText = <?php echo wp_json_encode( AVID_Multisite::dot_text(), JSON_HEX_TAG ); ?>, site = <?php echo wp_json_encode( '.' . AVID_Multisite::sites_domain(), JSON_HEX_TAG ); ?>, hadDot = false;
 			if (!field || !help) { return; }
+			var rule = help.textContent;
 			field.after(help);
 			field.setAttribute('autocapitalize', 'none');
 			field.setAttribute('spellcheck', 'false');
 			field.setAttribute('aria-describedby', ((field.getAttribute('aria-describedby') || '') + ' avid-name-help').trim());
 			function tidy(text) {
-				return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+				return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\./g, '-').replace(/[^a-z0-9-]/g, '').replace(/-{2,}/g, '-').replace(/^-/, '');
 			}
 			function correct(event) {
 				if (event.isComposing) { return; } // A letter such as ā may still be on its way.
 				var was = field.value, now = tidy(was);
+				if (event.type === 'change') { now = now.replace(/-$/, ''); } // While typing, more may follow the hyphen.
+				hadDot = (hadDot || was.indexOf('.') > 0) && now.indexOf('-') > 0;
+				if (hadDot) { help.textContent = dotText.replace('%s', now.replace(/-$/, '') + site); help.hidden = false; }
 				if (was === now) { return; }
 				var at = field.selectionStart === null ? now.length : tidy(was.slice(0, field.selectionStart)).length;
 				field.value = now;
 				if (document.activeElement === field) { field.setSelectionRange(at, at); }
-				help.hidden = false;
+				if (!hadDot) { help.textContent = rule; help.hidden = false; }
+			}
+			var name = document.querySelector('form [name="' + <?php echo wp_json_encode( $name_field, JSON_HEX_TAG ); ?> + '"]');
+			var suggestText = <?php echo wp_json_encode( 'Suggested from your name, you can change it. Your own website could be: %s', JSON_HEX_TAG ); ?>;
+			function suggestion() {
+				var text = tidy(name.value.trim().replace(/[\s_]+/g, '-')).slice(0, 60).replace(/-$/, '');
+				return text.length >= 4 && /[a-z]/.test(text) ? text : ''; // WordPress needs 4 characters and a letter.
+			}
+			if (name) {
+				var row = name.closest('.editfield'), label = document.querySelector('label[for="' + field.id + '"]');
+				var section = row && row.closest('#profile-details-section');
+				if (row && label) {
+					label.before(row);
+					if (section && !section.querySelector('.editfield')) { section.hidden = true; } // Only the name was there.
+				}
+				var own = field.value !== '' && field.value !== suggestion(); // The person's own choice is never overwritten.
+				name.addEventListener('input', function () {
+					if (own) { return; }
+					field.value = suggestion();
+					hadDot = false;
+					var foreign = !field.value && /[^\u0000-\u024f\u0300-\u036f\u1e00-\u1eff\u2000-\u206f]/.test(name.value); // E.g. Cyrillic: say what to type.
+					help.textContent = foreign ? rule : suggestText.replace('%s', field.value + site);
+					help.hidden = !field.value && !foreign;
+				});
+				field.addEventListener('input', function () {
+					own = field.value !== ''; // Emptied: suggest again.
+					if (!hadDot && (!own || help.textContent !== rule)) { help.hidden = true; } // Drop an outdated suggestion, keep the rule.
+				});
 			}
 			field.addEventListener('input', correct);
 			field.addEventListener('compositionend', function () { setTimeout(function () { correct({}); }); });

@@ -83,4 +83,18 @@ $pem   = AVID_OIDC::rsa_pem( $det['rsa']['n'], $det['rsa']['e'] );
 openssl_sign( 'hello', $sig, $key, OPENSSL_ALGO_SHA256 );
 $ok( 1 === openssl_verify( 'hello', $sig, $pem, OPENSSL_ALGO_SHA256 ), 'JWK to PEM key verifies signatures' );
 
+// Usernames on a network: hyphens allowed, a dot becomes a hyphen.
+if ( is_multisite() ) {
+	$name_error = static fn( string $n ) => wpmu_validate_user_signup( $n, 'avid-unit@gmail.com' )['errors']->get_error_message( 'user_name' );
+	$ok( '' === $name_error( 'unit-ozola' ), 'hyphen in username accepted' );
+	foreach ( array( '-unit', 'unit-', 'un--it', 'un_it', '12-34' ) as $n ) {
+		$ok( '' !== $name_error( $n ), "username $n refused" );
+	}
+	$ok( str_contains( $name_error( 'unit.ozola' ), 'unit-ozola.' . AVID_Multisite::sites_domain() ), 'dot refused, message shows the site address with a hyphen' );
+	$ok( ! wpmu_validate_blog_signup( 'unit-ozola', 'X' )['errors']->get_error_message( 'blogname' ), 'hyphen in site address accepted' );
+	$ok( '' !== wpmu_validate_blog_signup( 'unit--ozola', 'X' )['errors']->get_error_message( 'blogname' ), 'double hyphen in site address refused' );
+	$ok( 'janis-berzins' === AVID_BuddyPress::tidy_username( 'Jānis.Bērziņš' ), 'dot becomes hyphen' );
+	$ok( 'janisb' === AVID_BuddyPress::tidy_username( 'Jānis B.' ), 'last dot dropped' );
+}
+
 echo $fails ? "\n$fails FAILED\n" : "\nALL PASSED\n";

@@ -20,6 +20,8 @@ final class AVID_Multisite {
 		}
 		add_action( 'signup_extra_fields', array( __CLASS__, 'signup_fields' ) );
 		add_action( 'before_signup_form', array( __CLASS__, 'signup_message' ) );
+		add_filter( 'wpmu_validate_user_signup', array( __CLASS__, 'allow_hyphen_in_username' ), 5 );
+		add_filter( 'wpmu_validate_blog_signup', array( __CLASS__, 'allow_hyphen_in_site_name' ), 5 );
 		add_filter( 'wpmu_validate_user_signup', array( __CLASS__, 'validate_user_signup' ), 20 );
 		add_action( 'before_signup_header', array( __CLASS__, 'maybe_start_smartid' ) );
 		add_filter( 'wpmu_validate_blog_signup', array( __CLASS__, 'validate_blog_signup' ), 20 );
@@ -59,6 +61,55 @@ final class AVID_Multisite {
 		return ! is_admin()
 			&& 'wp-signup.php' === basename( (string) ( $_SERVER['SCRIPT_NAME'] ?? '' ) ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
 			&& 'validate-user-signup' === ( $_POST['stage'] ?? '' ); // phpcs:ignore WordPress.Security.NonceVerification -- core checks its own nonce.
+	}
+
+	/** Why a name was refused or corrected. A dot cannot be used: the username is also the site address. */
+	public static function name_rule( string $name = '' ): string {
+		return str_contains( $name, '.' )
+			? sprintf( self::dot_text(), AVID_BuddyPress::tidy_username( $name ) . '.' . self::sites_domain() )
+			: 'Usernames can only contain English letters (a-z, lowercase), numbers and single hyphens (-) between them.';
+	}
+
+	/** %s = the member's future site address. */
+	public static function dot_text(): string {
+		return 'With your username you can also get your own website: %s. A dot does not work in that address, so dots in the username are changed to a hyphen (-).';
+	}
+
+	public static function sites_domain(): string {
+		return (string) preg_replace( '/^www\./', '', get_network()->domain );
+	}
+
+	/**
+	 * WordPress networks refuse every character except a-z and 0-9. Also accept single
+	 * hyphens inside the name (anna-ozola), which work in a site address too.
+	 */
+	public static function allow_hyphen_in_username( array $result ): array {
+		$core = __( 'Usernames can only contain lowercase letters (a-z) and numbers.' ); // phpcs:ignore WordPress.WP.I18n -- WordPress' own text.
+		self::allow_hyphen( $result['errors'], 'user_name', $core, (string) $result['user_name'], self::name_rule( (string) $result['user_name'] ) );
+		return $result;
+	}
+
+	public static function allow_hyphen_in_site_name( array $result ): array {
+		$core = __( 'Site names can only contain lowercase letters (a-z) and numbers.' ); // phpcs:ignore WordPress.WP.I18n -- WordPress' own text.
+		self::allow_hyphen( $result['errors'], 'blogname', $core, (string) $result['blogname'], $core );
+		return $result;
+	}
+
+	/** Removes only WordPress' "letters and numbers" error; taken, reserved, too short etc. stay. */
+	private static function allow_hyphen( WP_Error $errors, string $code, string $core, string $name, string $otherwise ): void {
+		$messages = $errors->get_error_messages( $code );
+		if ( ! in_array( $core, $messages, true ) ) {
+			return;
+		}
+		$ok = (bool) preg_match( '/^(?=.*[a-z])[a-z0-9]+(-[a-z0-9]+)+$/D', $name );
+		$errors->remove( $code );
+		foreach ( $messages as $message ) {
+			if ( $message !== $core ) {
+				$errors->add( $code, $message );
+			} elseif ( ! $ok ) {
+				$errors->add( $code, $otherwise );
+			}
+		}
 	}
 
 	/** Result of the checks for this request, so the email is checked and logged once. */
