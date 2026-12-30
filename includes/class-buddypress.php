@@ -27,6 +27,9 @@ final class AVID_BuddyPress {
 		add_action( 'bp_screens', array( __CLASS__, 'handle_smartid' ), 3 );
 		add_action( 'bp_before_account_details_fields', array( __CLASS__, 'way_choice' ) );
 		add_action( 'bp_before_registration_submit_buttons', array( __CLASS__, 'extra_fields' ) );
+		add_action( 'bp_before_registration_submit_buttons', array( __CLASS__, 'username_help' ), 5 );
+		add_action( 'bp_before_registration_submit_buttons', array( __CLASS__, 'own_password' ), 5 );
+		add_filter( 'bp_get_signup_username_value', array( __CLASS__, 'tidy_username' ), 1 );
 		add_action( 'bp_signup_validate', array( __CLASS__, 'validate' ) );
 		add_action( 'avid_user_registered', array( __CLASS__, 'save_profile' ), 5, 2 );
 		add_filter( 'bp_rest_signup_create_item_permissions_check', array( __CLASS__, 'close_rest_signup' ) );
@@ -82,11 +85,88 @@ final class AVID_BuddyPress {
 		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
 			define( 'DONOTCACHEPAGE', true ); // A cached form has an expired security code.
 		}
+		// "Anna" is accepted as "anna". When letters would have to be removed, the error
+		// is shown with the corrected name in the field, so nobody gets a name by surprise.
+		if ( isset( $_POST['signup_username'] ) && is_string( $_POST['signup_username'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+			$typed = strtolower( trim( $_POST['signup_username'] ) ); // phpcs:ignore WordPress.Security -- only compared, checked by BuddyPress.
+			if ( self::tidy_username( $typed ) === $typed ) {
+				$_POST['signup_username'] = $typed;
+			}
+		}
 		unset( $_POST['signup_with_blog'] ); // phpcs:ignore WordPress.Security.NonceVerification -- only removes a value.
 		if ( is_multisite() && 'all' === bp_core_get_root_option( 'registration' ) ) {
 			// This request only. Set as a whole: BuddyPress hands out a copy.
 			buddypress()->site_options = array_merge( (array) buddypress()->site_options, array( 'registration' => 'user' ) );
 		}
+	}
+
+	/** The name as a network allows it: "Jānis B." → "janisb". A single site allows more, so nothing changes there. */
+	public static function tidy_username( $name ) {
+		return is_multisite() && is_string( $name ) ? (string) preg_replace( '/[^a-z0-9]/', '', strtolower( remove_accents( wp_unslash( $name ) ) ) ) : $name;
+	}
+
+	/** Corrects the username while it is typed and says why, instead of an error after submitting. */
+	public static function username_help(): void {
+		if ( ! is_multisite() ) {
+			return;
+		}
+		?>
+		<p id="avid-name-help" role="status" hidden><?php esc_html_e( 'Usernames can only contain lowercase letters (a-z) and numbers.' ); // phpcs:ignore WordPress.WP.I18n -- WordPress' own text and translation. ?></p>
+		<style>#avid-name-help{margin:6px 0 12px;font-size:.9em;font-weight:600;color:inherit}#avid-name-help::before{content:"\2139\FE0E\00A0"}#avid-name-help[hidden]{display:none}</style>
+		<script>
+		(function () {
+			var field = document.querySelector('#register-page [name="signup_username"], form [name="signup_username"]');
+			var help = document.getElementById('avid-name-help');
+			if (!field || !help) { return; }
+			field.after(help);
+			field.setAttribute('autocapitalize', 'none');
+			field.setAttribute('spellcheck', 'false');
+			field.setAttribute('aria-describedby', ((field.getAttribute('aria-describedby') || '') + ' avid-name-help').trim());
+			function tidy(text) {
+				return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+			}
+			function correct(event) {
+				if (event.isComposing) { return; } // A letter such as ā may still be on its way.
+				var was = field.value, now = tidy(was);
+				if (was === now) { return; }
+				var at = field.selectionStart === null ? now.length : tidy(was.slice(0, field.selectionStart)).length;
+				field.value = now;
+				if (document.activeElement === field) { field.setSelectionRange(at, at); }
+				help.hidden = false;
+			}
+			field.addEventListener('input', correct);
+			field.addEventListener('compositionend', function () { setTimeout(function () { correct({}); }); });
+			field.addEventListener('change', correct); // Filled in by the browser.
+		})();
+		</script>
+		<?php
+	}
+
+	/**
+	 * WordPress fills in a random password and shows it openly. Here people choose
+	 * their own: the field starts empty and hidden, and the eye button shows it.
+	 * Runs before WordPress' own password script starts.
+	 */
+	public static function own_password(): void {
+		?>
+		<script>
+		(function () {
+			var pass = document.getElementById('pass1'), eye = document.querySelector('#register-page .wp-hide-pw');
+			if (!pass) { return; }
+			pass.removeAttribute('data-reveal');
+			pass.removeAttribute('data-pw');
+			pass.type = 'password';
+			pass.required = true;
+			pass.autocomplete = 'new-password';
+			if (eye) {
+				eye.setAttribute('data-toggle', '0');
+				eye.setAttribute('aria-label', <?php echo wp_json_encode( __( 'Show password' ), JSON_HEX_TAG ); // phpcs:ignore WordPress.WP.I18n -- WordPress' own text. ?>);
+				var icon = eye.querySelector('.dashicons');
+				if (icon) { icon.className = 'dashicons dashicons-visibility'; }
+			}
+		})();
+		</script>
+		<?php
 	}
 
 	/** Top of the form: messages after Smart-ID, and the choice of way. */
@@ -182,6 +262,37 @@ final class AVID_BuddyPress {
 			.avid-message{margin:0 0 20px;padding:12px 16px;border:1px solid currentColor;border-radius:10px}
 			.avid-message p{margin:0}
 			.avid-extra{clear:both}
+			#register-page#register-page{max-width:560px;margin-inline:auto;font-size:16px;line-height:1.5}
+			#register-page#register-page .layout-wrap{display:block}
+			#register-page#register-page .register-section{float:none;width:auto;max-width:none;margin:0 0 8px;padding:0}
+			#register-page#register-page h2{margin:28px 0 12px;font-size:20px;line-height:1.3;font-weight:700}
+			#register-page#register-page :is(label,legend){font-size:15px;font-weight:600;line-height:1.4}
+			#register-page#register-page .register-section>label{display:block;margin:16px 0 6px}
+			#register-page#register-page fieldset:not(.avid-ways){margin:0;padding:0;border:0;background:none}
+			#register-page#register-page legend{margin:0 0 6px;padding:0}
+			#register-page#register-page input:is([type=text],[type=email],[type=password]){display:block;box-sizing:border-box;width:100%;max-width:none;height:50px;margin:0;padding:0 14px;border:1px solid color-mix(in srgb,currentColor 35%,transparent);border-radius:10px;box-shadow:none;font-size:16px}
+			#register-page#register-page input:is([type=text],[type=email],[type=password]):focus{border-color:currentColor;outline:2px solid currentColor;outline-offset:1px}
+			#register-page#register-page input:is([type=text],[type=email]):user-invalid{border:2px solid #d63638}
+			#register-page#register-page .user-pass1-wrap{width:auto;max-width:none}
+			#register-page#register-page .wp-pwd{margin:0}
+			#register-page#register-page .password-input-wrapper{position:relative;display:block;width:auto}
+			#register-page#register-page #pass1{padding-right:56px}
+			#register-page#register-page .wp-hide-pw{position:absolute;right:4px;top:4px;display:flex;align-items:center;justify-content:center;width:42px;height:42px;min-height:0;margin:0;padding:0;border:0;border-radius:8px;background:none;box-shadow:none;color:inherit}
+			#register-page#register-page #pass-strength-result{width:auto;margin:8px 0 0;padding:6px 12px;border-radius:8px;font-size:14px;line-height:1.4;text-align:left}
+			#register-page#register-page #pass-strength-result:not(.short,.bad,.good,.strong),#register-page#register-page .user-pass1-wrap:not(:has(#pass-strength-result:is(.short,.bad))) .pw-weak{display:none!important}
+			#register-page#register-page #pass-strength-result{border:0;background:#f7c5c0;color:#1d2327;opacity:1}
+			#register-page#register-page #pass-strength-result.bad{background:#fbd7a5}
+			#register-page#register-page #pass-strength-result.good{background:#ffec8b}
+			#register-page#register-page #pass-strength-result.strong{background:#9be7a4}
+			#register-page#register-page .pw-weak label{display:flex;align-items:center;gap:8px;margin:10px 0 0}
+			#register-page#register-page .indicator-hint{max-width:none;margin:8px 0 0;background:none;font-size:14px;line-height:1.45;color:inherit;opacity:.75}
+			#register-page#register-page .field-visibility-settings-header{margin:6px 0 0;font-size:13px;opacity:.75}
+			#register-page#register-page .avid-extra{margin-top:24px}
+			#register-page#register-page .submit{float:none;margin:0;padding:0}
+			#register-page#register-page input[name="signup_submit"]{width:100%;min-height:52px;margin:8px 0 0;padding:0 24px;border:0;border-radius:12px;background:#f0c06a;color:#060915;font-size:17px;font-weight:700;cursor:pointer}
+			#register-page#register-page input[name="signup_submit"]:hover{background:#f7d08a}
+			#register-page#register-page .bp-feedback{margin:0 0 8px;border-radius:10px;box-shadow:none;overflow:hidden;font-size:15px}
+			#register-page#register-page .bp-feedback p{font-size:15px;line-height:1.5}
 			.avid-extra p{margin:0 0 12px}
 			#register-page .caps-warning{display:none}
 			#register-page .caps-icon svg{width:20px;height:20px}
