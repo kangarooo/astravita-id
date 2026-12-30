@@ -36,6 +36,9 @@ final class AVID_BuddyPress {
 		add_action( 'bp_signup_validate', array( __CLASS__, 'validate' ) );
 		add_action( 'avid_user_registered', array( __CLASS__, 'save_profile' ), 5, 2 );
 		add_filter( 'bp_rest_signup_create_item_permissions_check', array( __CLASS__, 'close_rest_signup' ) );
+		// BuddyPress' own mailer skips wp_mail(), so SMTP plugins never see its emails
+		// (activation, messages, invites). Send them through wp_mail(), as plain text.
+		add_filter( 'bp_email_use_wp_mail', '__return_true' );
 	}
 
 	/** Does BuddyPress have its own sign-up page (so registration happens there)? */
