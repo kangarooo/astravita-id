@@ -63,13 +63,17 @@ final class AVID_Auth_Flow {
 	 */
 	public static function login_button(): void {
 		$redirect = isset( $_REQUEST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+		$social   = AVID_Social::enabled_keys();
+		// Not set up yet: no button that leads nowhere, unless it is the only way in.
+		$smartid = AVID_OIDC::is_configured() || ! AVID_Method_Guard::password_allowed();
 		echo '<div class="avid-methods">';
-		printf(
-			'<p class="avid-smartid"><a class="avid-btn avid-primary" href="%s">%s</a></p>',
-			esc_url( self::start_url( 'login', $redirect ) ),
-			esc_html( AVID_Settings::get( 'button_label' ) )
-		);
-		$social = AVID_Social::enabled_keys();
+		if ( $smartid ) {
+			printf(
+				'<p class="avid-smartid"><a class="avid-btn avid-primary" href="%s">%s</a></p>',
+				esc_url( self::start_url( 'login', $redirect ) ),
+				esc_html( AVID_Settings::get( 'button_label' ) )
+			);
+		}
 		if ( $social ) {
 			echo '<p class="avid-social">';
 			foreach ( $social as $k ) {
@@ -87,7 +91,7 @@ final class AVID_Auth_Flow {
 		if ( AVID_Magic_Link::enabled() ) {
 			printf( '<p class="avid-magic"><a class="avid-btn" href="%s">%s</a></p>', esc_url( AVID_Magic_Link::url() ), esc_html( 'Email me a login link' ) );
 		}
-		if ( AVID_Method_Guard::password_allowed() ) {
+		if ( AVID_Method_Guard::password_allowed() && ( $smartid || $social || AVID_Magic_Link::enabled() ) ) {
 			echo '<p class="avid-or"><span>' . esc_html( 'or with password' ) . '</span></p>';
 		}
 		echo '</div>';
@@ -165,6 +169,9 @@ final class AVID_Auth_Flow {
 		if ( is_user_logged_in() ) {
 			return '';
 		}
+		if ( ! AVID_OIDC::is_configured() ) {
+			return sprintf( '<p><a class="button" href="%s">%s</a></p>', esc_url( wp_login_url( get_permalink() ?: '' ) ), esc_html__( 'Log in' ) ); // phpcs:ignore WordPress.WP.I18n -- WordPress' own text.
+		}
 		return sprintf( '<style>' . self::smartid_button_css( 'a.avid-smartid' ) . '</style><p><a class="avid-smartid" href="%s">%s</a></p>', esc_url( self::start_url( 'login', get_permalink() ?: '' ) ), esc_html( AVID_Settings::get( 'button_label' ) ) );
 	}
 
@@ -224,7 +231,11 @@ final class AVID_Auth_Flow {
 			auth_redirect();
 		}
 		if ( ! AVID_OIDC::is_configured() ) {
-			wp_die( 'Smart-ID login is not set up yet.' );
+			if ( 'login' === $mode ) {
+				wp_safe_redirect( add_query_arg( 'avid_msg', 'not_set_up', wp_login_url() ) );
+				exit;
+			}
+			wp_die( esc_html( self::messages()['not_set_up'] ), '', array( 'response' => 503, 'back_link' => true ) );
 		}
 		$redirect = isset( $_GET['redirect_to'] ) ? wp_validate_redirect( esc_url_raw( wp_unslash( $_GET['redirect_to'] ) ), home_url() ) : home_url();
 		$url      = AVID_OIDC::authorize_url(
@@ -426,6 +437,7 @@ final class AVID_Auth_Flow {
 		$min = (int) AVID_Settings::get( 'min_age' );
 		return array(
 			'expired'          => 'The Smart-ID step took too long. Please try again.',
+			'not_set_up'       => 'Smart-ID is not open here yet. You can use the site without it for now.',
 			'expired_form'     => 'This page was open too long. Please send the form again.',
 			'cancelled'        => 'Smart-ID was cancelled.',
 			'error'            => 'Smart-ID login failed. Please try again.',
@@ -459,6 +471,8 @@ final class AVID_Auth_Flow {
 		echo '<h2>Smart-ID</h2><table class="form-table" role="presentation"><tr><th>Age verified</th><td>';
 		if ( avid_is_verified_adult( $user->ID ) ) {
 			echo esc_html( 'Yes, ' . get_user_meta( $user->ID, 'avid_verified_at', true ) . ' UTC' );
+		} elseif ( ! AVID_OIDC::is_configured() ) {
+			echo esc_html( 'Not yet. The Smart-ID age check is not open here yet.' );
 		} else {
 			printf( '<a class="button" href="%s">%s</a>', esc_url( self::start_url( 'verify', admin_url( 'profile.php' ) ) ), esc_html( 'Confirm my age with Smart-ID' ) );
 		}

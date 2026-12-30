@@ -75,7 +75,9 @@ final class AVID_Content_Gate {
 	}
 
 	public static function bp_notice(): void {
-		if ( self::limited() ) {
+		if ( self::limited() && ! AVID_OIDC::is_configured() ) {
+			printf( '<div class="bp-feedback info"><p>%s</p></div>', esc_html( self::notice_text() ) );
+		} elseif ( self::limited() ) {
 			printf(
 				'<div class="bp-feedback info"><p>%s <a href="%s">%s</a></p></div>',
 				esc_html( self::notice_text() ),
@@ -86,6 +88,9 @@ final class AVID_Content_Gate {
 	}
 
 	public static function notice_text(): string {
+		if ( ! AVID_OIDC::is_configured() ) {
+			return sprintf( 'Posting needs an age check (%d+) with Smart-ID, which is not open here yet. You can read everything.', (int) AVID_Settings::get( 'min_age' ) );
+		}
 		return sprintf( 'Only members who confirmed they are %d+ with Smart-ID can post. You can still read everything.', (int) AVID_Settings::get( 'min_age' ) );
 	}
 }

@@ -83,8 +83,14 @@ final class AVID_Method_Guard {
 		return self::password_allowed() ? $enabled : false;
 	}
 
-	/** "Verify once with Smart-ID": unverified accounts are sent to Smart-ID first. */
+	/**
+	 * "Verify once with Smart-ID": unverified accounts are sent to Smart-ID first.
+	 * Waits until Smart-ID is set up: before that nobody could pass, on any page.
+	 */
 	public static function require_verified(): void {
+		if ( ! AVID_OIDC::is_configured() ) {
+			return;
+		}
 		if ( ! AVID_Settings::get( 'require_verified' ) || ! is_user_logged_in() || wp_doing_ajax() || wp_doing_cron() ) {
 			return;
 		}

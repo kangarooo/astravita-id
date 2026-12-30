@@ -70,6 +70,20 @@ for way in smartid email; do
   check "$(has '<p>This email address is already registered')$(has '&lt;')$(has 'account with this email address. <a href="[^"]*wp-login.php')" 010 "$way: plain message and login link"
 done
 
+echo "-- New email member logs in, 'only verified accounts' on"
+ev '$u=wp_create_user("bpnew","Str0ng-pass-9","bpnew@example.com"); add_user_to_blog(1,$u,"subscriber");' >/dev/null
+login() { rm -f "$J"; c "$SITE/wp-login.php" > "$B"; c -L -o /dev/null -w '%{url_effective}' "$SITE/wp-login.php" -d log=bpnew -d pwd=Str0ng-pass-9 -d "redirect_to=$SITE/" -d testcookie=1; }
+opt require_verified 1; opt oidc_client_id '""'
+check "$(login)" "$SITE/" "Smart-ID not set up: logs in normally"
+c "$SITE/members/" > "$B"; check "$(has 'Smart-ID is not open')$(has 'logged-in')" 10 "other pages open too"
+check "$(ev 'echo user_can(get_user_by("login","bpnew"),"edit_posts") ? 1 : 0;')" 0 "still cannot post"
+rm -f "$J"; c "$SITE/wp-login.php" > "$B"; check "$(has 'avid-btn avid-primary')$(has 'id="user_pass"')" 10 "no Smart-ID button on the login page"
+opt oidc_client_id '"test"'
+login >/dev/null; check "$(c -o /dev/null -w '%{redirect_url}' "$SITE/members/" | grep -c 'action=avid_start&mode=verify')" 1 "set up: sent to Smart-ID"
+c "$SITE/wp-login.php?loggedout=true" > "$B"; check "$(has 'avid-btn avid-primary')" 0 "set up: Smart-ID button back"
+opt require_verified 0
+ev 'require_once ABSPATH."wp-admin/includes/user.php"; require_once ABSPATH."wp-admin/includes/ms.php"; wpmu_delete_user(get_user_by("login","bpnew")->ID);' >/dev/null
+
 echo "-- Without BuddyPress"
 $WP plugin deactivate buddypress >/dev/null 2>&1; rm -f "$J"
 check "$(c -o "$B" -w '%{http_code}' "$SITE/wp-signup.php")$(has 'name="avid_adult"')$(has 'Gimme a site')" 20000 "wp-signup.php works with our fields"

@@ -214,7 +214,7 @@ final class AVID_Settings {
 				$checkbox( 'magic_link', 'Email login link (no password)', 'Only for Smart-ID verified accounts. The link works once, for 15 minutes.' );
 				$checkbox( 'method_social', 'Social logins from other plugins (Nextend etc.)', 'The built-in social logins below have their own switches.' );
 				$checkbox( 'smartid_only', 'Smart-ID only', 'Turns off every other method, registration and password reset.' );
-				$checkbox( 'require_verified', 'Other methods only for Smart-ID verified accounts', 'Prove age once with Smart-ID, then log in any enabled way.' );
+				$checkbox( 'require_verified', 'Other methods only for Smart-ID verified accounts', 'Prove age once with Smart-ID, then log in any enabled way. Starts working when the Smart-ID broker is filled in.' );
 				?>
 				<h2>Social logins (built in)</h2>
 				<p>Members link these in their profile after Smart-ID, then log in with one click. They never create new accounts. Return URL to register with every provider: <code><?php echo esc_html( AVID_Social::callback_url() ); ?></code></p>
