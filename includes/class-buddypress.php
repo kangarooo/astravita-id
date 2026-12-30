@@ -17,6 +17,9 @@ defined( 'ABSPATH' ) || exit;
  */
 final class AVID_BuddyPress {
 
+	/** The email already has an account: offer the login page. */
+	private static bool $offer_login = false;
+
 	public static function init(): void {
 		add_action( 'bp_loaded', array( __CLASS__, 'setup' ) );
 	}
@@ -217,6 +220,9 @@ final class AVID_BuddyPress {
 		$msgs = AVID_Auth_Flow::messages();
 		if ( isset( $msgs[ $code ] ) && empty( $_POST ) ) { // phpcs:ignore WordPress.Security.NonceVerification
 			printf( '<div class="avid-message" role="alert"><p>%s</p></div>', esc_html( $msgs[ $code ] ) );
+		}
+		if ( self::$offer_login ) {
+			printf( '<div class="avid-message" role="alert"><p>You already have an account with this email address. <a href="%s">Log in</a></p></div>', esc_url( wp_login_url() ) );
 		}
 		do_action( 'bp_avid_smartid_errors' );
 
@@ -429,8 +435,28 @@ final class AVID_BuddyPress {
 		return $out;
 	}
 
+	/**
+	 * WordPress writes some messages with HTML ("<strong>Error:</strong> … <a>Log in</a>"),
+	 * but BuddyPress shows field errors as plain text, tags included. Make them plain;
+	 * the login link is shown above the form instead.
+	 */
+	private static function plain_errors(): void {
+		$signup = buddypress()->signup;
+		if ( empty( $signup->errors ) ) {
+			return;
+		}
+		foreach ( $signup->errors as $field => $message ) {
+			if ( 'signup_email' === $field && str_contains( (string) $message, '<a ' ) && email_exists( (string) ( $signup->email ?? '' ) ) ) {
+				self::$offer_login = true;
+			}
+			$message                  = preg_replace( '#^\s*<strong>[^<]*</strong>\s*:?\s*#', '', (string) $message ); // "Error:"
+			$signup->errors[ $field ] = trim( wp_strip_all_tags( $message ) );
+		}
+	}
+
 	/** Same as BuddyPress does for its own errors. */
 	private static function show_errors(): void {
+		self::plain_errors();
 		foreach ( (array) buddypress()->signup->errors as $field => $message ) {
 			add_action(
 				'bp_' . $field . '_errors',
@@ -491,6 +517,7 @@ final class AVID_BuddyPress {
 	/** Email and password way: BuddyPress validates, we add ours. */
 	public static function validate(): void {
 		self::check_person( true );
+		self::plain_errors(); // BuddyPress shows them right after this.
 	}
 
 	/** The BuddyPress REST API could make accounts without the tick and the email check. */

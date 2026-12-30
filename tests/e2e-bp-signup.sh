@@ -63,6 +63,13 @@ echo '{"error":"access_denied"}' > "$MOCK/next.json"
 reg email bpmaild bpmaild@gmail.com -d avid_adult=1 >/dev/null; check "$(signups "user_login='bpmaild'")" 0 "forged email way refused"
 opt bp_signup_button 1; opt oidc_client_id '""'; c "$SITE/register/" > "$B"; check "$(has 'Continue with Smart-ID')$(has 'name="avid_adult"')" 10 "Smart-ID not set up: only email way"; opt oidc_client_id '"test"'
 
+echo "-- Email that already has an account"
+taken=$(ev 'echo get_user_by("login","bpadult")->user_email;')
+for way in smartid email; do
+  reg $way bptaken "$taken" -d avid_adult=1 >/dev/null
+  check "$(has '<p>This email address is already registered')$(has '&lt;')$(has 'account with this email address. <a href="[^"]*wp-login.php')" 010 "$way: plain message and login link"
+done
+
 echo "-- Without BuddyPress"
 $WP plugin deactivate buddypress >/dev/null 2>&1; rm -f "$J"
 check "$(c -o "$B" -w '%{http_code}' "$SITE/wp-signup.php")$(has 'name="avid_adult"')$(has 'Gimme a site')" 20000 "wp-signup.php works with our fields"
