@@ -172,6 +172,9 @@ final class AVID_BuddyPress {
 			.avid-ways legend{font-weight:600;margin:0 0 8px;padding:0}
 			#register-page .avid-way{display:flex;align-items:flex-start;gap:10px;margin:0;padding:14px;border:1px solid color-mix(in srgb,currentColor 30%,transparent);border-radius:10px;cursor:pointer}
 			#register-page .avid-way:has(:checked){border-color:currentColor;box-shadow:inset 0 0 0 1px currentColor}
+			#register-page .avid-way:has(#avid-way-smartid){padding-right:62px;background:url(' . esc_url( AVID_URL . 'assets/smart-id-icon.png' ) . ') no-repeat right 14px top 14px/40px 40px}
+			#register-page .avid-way:has(#avid-way-smartid:checked){border-color:#05b7ae;box-shadow:inset 0 0 0 2px #05b7ae;background-color:color-mix(in srgb,#05b7ae 10%,transparent)}
+			#avid-way-smartid{accent-color:#05b7ae}
 			#register-page .avid-way:focus-within{outline:2px solid currentColor;outline-offset:2px}
 			#register-page .avid-way input{margin:4px 0 0;flex:none}
 			.avid-way strong,.avid-way small{display:block}
@@ -180,11 +183,10 @@ final class AVID_BuddyPress {
 			.avid-message p{margin:0}
 			.avid-extra{clear:both}
 			.avid-extra p{margin:0 0 12px}
-			#register-page input[name="avid_smartid"]{min-height:44px;padding:0 20px;border:0;border-radius:999px;background:#1d2327;color:#fff;font-weight:600;cursor:pointer}
-			#register-page input[name="avid_smartid"]:hover,#register-page input[name="avid_smartid"]:focus{background:#3c434a;color:#fff}
 			#register-page .caps-warning{display:none}
 			#register-page .caps-icon svg{width:20px;height:20px}
 		';
+		$css .= AVID_Auth_Flow::smartid_button_css( '#register-page input[name="avid_smartid"]' );
 		echo '<style>' . $css . '</style>'; // phpcs:ignore WordPress.Security.EscapeOutput -- fixed text above.
 	}
 

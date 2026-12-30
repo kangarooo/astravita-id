@@ -29,6 +29,7 @@ WordPress login plugin for the AstraVita social network.
   - **No BuddyPress, or no sign-up page:** `wp-signup.php` (Multisite) or `wp-login.php?action=register` is used, with the same steps.
   - Smart-ID way: no password. Profile fields from the form are saved after Smart-ID; the chosen name is shown, first and last name come from Smart-ID.
   - Email and password way (setting, on by default; needs password login on): those members can read; posting and an own site need Smart-ID.
+  - Smart-ID buttons use its official green (`#05b7ae`) and icon, from the [free login buttons](https://www.smart-id.com/e-service-providers/smart-id-branding/).
   - Smart-ID not set up yet: only the email way is shown.
   - Sign-up through the BuddyPress REST API is closed, because it skips the 16+ tick and the email check.
 

@@ -102,8 +102,7 @@ final class AVID_Auth_Flow {
 		#loginform .avid-methods p{margin:0 0 8px;position:static}
 		#loginform .avid-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:40px;padding:0 12px;box-sizing:border-box;border:1px solid #8c8f94;border-radius:4px;background:#fff;color:#1d2327;font-size:14px;line-height:1.2;text-decoration:none;float:none;position:static}
 		#loginform .avid-btn:hover,#loginform .avid-btn:focus{border-color:#2271b1;color:#2271b1}
-		#loginform .avid-primary{background:#2271b1;border-color:#2271b1;color:#fff;font-weight:600}
-		#loginform .avid-primary:hover,#loginform .avid-primary:focus{background:#135e96;color:#fff}
+		<?php echo self::smartid_button_css( '#loginform .avid-primary' ); // phpcs:ignore WordPress.Security.EscapeOutput -- fixed CSS. ?>
 		#loginform .avid-social{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 		#loginform .avid-dot{width:10px;height:10px;border-radius:50%;flex:none}
 		#loginform .avid-hint{font-size:12px;color:#646970}
@@ -111,6 +110,17 @@ final class AVID_Auth_Flow {
 		#loginform .avid-or:before,#loginform .avid-or:after{content:"";flex:1;border-top:1px solid #dcdcde}
 		</style>
 		<?php
+	}
+
+	/**
+	 * Smart-ID look: official green and icon (SK ID Solutions, "free to use" login
+	 * buttons). Dark text, because white on this green is too hard to read.
+	 */
+	public static function smartid_button_css( string $selector ): string {
+		$icon = esc_url( AVID_URL . 'assets/smart-id-icon.png' );
+		return "$selector{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 24px 0 56px;box-sizing:border-box;border:1px solid #05b7ae;border-radius:10px;background:#05b7ae url($icon) no-repeat 12px center/32px 32px;color:#06201f;font-weight:600;text-decoration:none;cursor:pointer}"
+			. "$selector:hover,$selector:focus{background-color:#2cc9c1;border-color:#06201f;color:#06201f}"
+			. "$selector:focus-visible{outline:2px solid #06201f;outline-offset:2px}";
 	}
 
 	public static function register_fields(): void {
@@ -155,7 +165,7 @@ final class AVID_Auth_Flow {
 		if ( is_user_logged_in() ) {
 			return '';
 		}
-		return sprintf( '<p><a class="button avid-smartid" href="%s">%s</a></p>', esc_url( self::start_url( 'login', get_permalink() ?: '' ) ), esc_html( AVID_Settings::get( 'button_label' ) ) );
+		return sprintf( '<style>' . self::smartid_button_css( 'a.avid-smartid' ) . '</style><p><a class="avid-smartid" href="%s">%s</a></p>', esc_url( self::start_url( 'login', get_permalink() ?: '' ) ), esc_html( AVID_Settings::get( 'button_label' ) ) );
 	}
 
 	/* ------------------------------------------------------- registration step */
