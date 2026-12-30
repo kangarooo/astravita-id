@@ -14,6 +14,7 @@ WordPress login plugin for the AstraVita social network.
   - whether the email looks real or fake, and the domain's age;
   - whether they ticked "16+" and what Smart-ID returned;
   - flags such as *Temp email first, then another email*, *Said 16+, Smart-ID shows under age*, *Said 16+, never finished Smart-ID*.
+- **No emails as public names:** if a username, display name, nickname or BuddyPress name is an email, the public name, profile address and @name become `member-xxxxxx` (or the existing @name). It works for accounts made by any form or plugin; the login stays the same. Older accounts are cleaned the next time they are saved.
 - **Content gate:** only Smart-ID verified members can post, comment, upload, and post BuddyPress activity or create groups. Everyone else reads. Admins are never limited.
 - **Under 16 (setting):** Smart-ID showing under 16 gives a kids account that can only open the theatre page (default `/theatre/`, filled by the Story Theatre plugin). Kids read but cannot post, comment, upload, create a site or open member sites. At 16, logging in with Smart-ID turns it into a normal account. Or choose "No account under 16".
 - **AstraVita bar:** moved to the separate [AstraVita Theme](https://github.com/kangarooo/astravita-theme-plugin) plugin. Without it, "Create my site" is on the member's profile page.

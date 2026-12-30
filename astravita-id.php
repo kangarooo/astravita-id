@@ -3,7 +3,7 @@
  * Plugin Name:       AstraVita ID
  * Network:           true
  * Description:       Smart-ID login with 16+ age verification, switchable login methods, temporary-email blocking and a log of suspicious sign-up attempts.
- * Version:           0.6.4
+ * Version:           0.6.5
  * Requires at least: 6.4
  * Requires PHP:      8.1
  * Author:            AstraVita
@@ -13,13 +13,14 @@
 
 defined( 'ABSPATH' ) || exit;
 
-const AVID_VERSION = '0.6.4';
+const AVID_VERSION = '0.6.5';
 const AVID_FILE    = __FILE__;
 define( 'AVID_DIR', plugin_dir_path( __FILE__ ) );
 define( 'AVID_URL', plugin_dir_url( __FILE__ ) );
 
 require_once AVID_DIR . 'includes/class-settings.php';
 require_once AVID_DIR . 'includes/class-age.php';
+require_once AVID_DIR . 'includes/class-public-names.php';
 require_once AVID_DIR . 'includes/class-email-check.php';
 require_once AVID_DIR . 'includes/class-attempt-log.php';
 require_once AVID_DIR . 'includes/class-oidc.php';
@@ -41,6 +42,7 @@ final class AVID_Plugin {
 
 	public static function boot(): void {
 		AVID_Settings::init();
+		AVID_Public_Names::init();
 		AVID_Auth_Flow::init();
 		AVID_Method_Guard::init();
 		AVID_Social::init();
