@@ -34,6 +34,14 @@ final class AVID_Auth_Flow {
 		return add_query_arg( 'action', 'avid_callback', $login );
 	}
 
+	/** Where people register: the BuddyPress page if it has one, else the WordPress one. */
+	public static function register_url(): string {
+		if ( AVID_BuddyPress::has_signup_page() ) {
+			return bp_get_signup_page();
+		}
+		return is_multisite() ? network_site_url( 'wp-signup.php' ) : wp_registration_url();
+	}
+
 	public static function start_url( string $mode, string $redirect_to = '' ): string {
 		$args = array(
 			'action'   => 'avid_start',
@@ -126,6 +134,10 @@ final class AVID_Auth_Flow {
 	public static function shortcode_register(): string {
 		if ( is_user_logged_in() ) {
 			return '';
+		}
+		if ( AVID_BuddyPress::has_signup_page() ) {
+			// The BuddyPress form has its own fields, so send people there.
+			return sprintf( '<p><a class="button avid-register" href="%s">%s</a></p>', esc_url( self::register_url() ), esc_html( 'Register' ) );
 		}
 		ob_start();
 		?>
@@ -395,7 +407,7 @@ final class AVID_Auth_Flow {
 	}
 
 	private static function fail( string $code, string $mode = 'login' ): never {
-		$url = 'register' === $mode ? ( is_multisite() ? network_site_url( 'wp-signup.php' ) : wp_registration_url() ) : wp_login_url();
+		$url = 'register' === $mode ? self::register_url() : wp_login_url();
 		wp_safe_redirect( add_query_arg( 'avid_msg', $code, $url ) );
 		exit;
 	}
@@ -404,6 +416,7 @@ final class AVID_Auth_Flow {
 		$min = (int) AVID_Settings::get( 'min_age' );
 		return array(
 			'expired'          => 'The Smart-ID step took too long. Please try again.',
+			'expired_form'     => 'This page was open too long. Please send the form again.',
 			'cancelled'        => 'Smart-ID was cancelled.',
 			'error'            => 'Smart-ID login failed. Please try again.',
 			'no_age'           => 'Smart-ID did not tell us your age, so we cannot let you in.',

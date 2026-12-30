@@ -20,7 +20,6 @@ final class AVID_Settings {
 			'smartid_only'         => 0,
 			'require_verified'     => 0,
 			'verified_only_content' => 1,
-			'bp_use_avid_signup'   => 1,
 			'bp_signup_button'     => 1,
 			'min_age'              => 16,
 			'oidc_issuer'          => '',
@@ -237,8 +236,7 @@ final class AVID_Settings {
 				<h2>Content</h2>
 				<?php
 				$checkbox( 'verified_only_content', 'Only Smart-ID verified members can post, comment and upload', 'Everyone else can read. Includes BuddyPress activity, comments and new groups. Admins are never limited.' );
-				$checkbox( 'bp_use_avid_signup', 'BuddyPress: use this registration instead of the BuddyPress sign-up page', 'Recommended, so every new member goes through the email check and Smart-ID.' );
-				$checkbox( 'bp_signup_button', 'BuddyPress: also show a "Register with email and password" button there', 'Opens the BuddyPress sign-up page. Those members can read; posting and an own site need Smart-ID. Needs password login on.' );
+				$checkbox( 'bp_signup_button', 'BuddyPress: also allow registration with email and password', 'With BuddyPress, people register on its own page (/register) and Smart-ID is added there. This adds the second choice. Those members can read; posting and an own site need Smart-ID. Needs password login on.' );
 				?>
 				<p class="description">Emergency admin login while "Smart-ID only" is on: add <code>define( 'AVID_ADMIN_BYPASS', true );</code> to wp-config.php.</p>
 

@@ -24,8 +24,13 @@ WordPress login plugin for the AstraVita social network.
   - Free sites use only the main themes (setting); paid sites (Network Admin → Sites → Edit → AstraVita plan) can also use their own theme.
   - Members can also publish their BuddyPress posts on their own site.
   - Settings are network-wide (Network Admin → Settings → AstraVita ID). The broker gets one return address on the main site.
-- **BuddyPress:** uses the normal WordPress login. Its `/register` page is replaced by this registration (setting), or its sign-up email is checked too.
-  - A second button there, "Register with email and password", opens the BuddyPress form (setting, on by default; needs password login on). It asks for the 16+ tick and checks the email. Those members can read; posting and an own site need Smart-ID, so the BuddyPress form never creates a site.
+- **BuddyPress:** uses the normal WordPress login. Registration follows the site:
+  - **BuddyPress has a sign-up page** (`/register`): BuddyPress sends `wp-signup.php` there itself and this plugin leaves that alone. It adds its steps to the BuddyPress form: a choice of Smart-ID or email and password, the 16+ tick, the email check and log, and an own site for Smart-ID members.
+  - **No BuddyPress, or no sign-up page:** `wp-signup.php` (Multisite) or `wp-login.php?action=register` is used, with the same steps.
+  - Smart-ID way: no password. Profile fields from the form are saved after Smart-ID; the chosen name is shown, first and last name come from Smart-ID.
+  - Email and password way (setting, on by default; needs password login on): those members can read; posting and an own site need Smart-ID.
+  - Smart-ID not set up yet: only the email way is shown.
+  - Sign-up through the BuddyPress REST API is closed, because it skips the 16+ tick and the email check.
 
 ## Setup
 
@@ -60,6 +65,7 @@ MOCK_DIR=/tmp/mock php -S 127.0.0.1:8898 tests/mock-oidc.php   # fake broker
 tests/e2e.sh /path/to/wordpress /tmp/mock                       # site on 127.0.0.1:8897
 tests/e2e-social.sh /path/to/wordpress /tmp/mock                # needs tests/mu-social-mock.php in mu-plugins
 tests/e2e-multisite.sh /path/to/multisite /tmp/mock <server-ip>  # subdomain network avtest.test
+WP="wp --path=..." tests/e2e-bp-signup.sh avtest.test <server-ip> /tmp/mock  # with and without BuddyPress
 ```
 
 Multisite needs port 80 (WordPress refuses network URLs with a port). Running it in a container such as `php:8.3-apache` works.
