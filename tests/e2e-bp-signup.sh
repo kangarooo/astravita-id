@@ -30,6 +30,7 @@ check "$(c -o /dev/null -w '%{redirect_url}' "$SITE/wp-signup.php")" "$SITE/regi
 c "$SITE/register/" > "$B"
 check "$(has 'id="avid-way-smartid"')$(has 'id="avid-way-email"')" 00 "both ways offered"
 check "$(has 'Continue with Smart-ID')$(has 'name="avid_adult"')$(has 'name="avid_site"')" 000 "Smart-ID button, 16+ tick, own site"
+check "$(has 'id="avid-site-note"')$(has "https://dev.$NET/")$(has '2139')" 001 "website note always there, no info symbol"
 check "$(has signup_with_blog)" 1 "BuddyPress site option hidden"
 
 echo "-- Smart-ID way"

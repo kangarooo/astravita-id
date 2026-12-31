@@ -128,15 +128,32 @@ final class AVID_BuddyPress {
 		$name_field = bp_is_active( 'xprofile' ) ? 'field_' . (int) bp_xprofile_fullname_field_id() : '';
 		?>
 		<p id="avid-name-help" role="status" hidden><?php echo esc_html( AVID_Multisite::name_rule() ); ?></p>
-		<style>#avid-name-help{margin:6px 0 12px;font-size:.9em;font-weight:600;color:inherit}#avid-name-help::before{content:"\2139\FE0E\00A0"}#avid-name-help[hidden],#profile-details-section[hidden]{display:none}#register-page #basic-details-section>.editfield{margin:16px 0}</style>
+		<?php if ( AVID_Settings::get( 'ms_allow_sites' ) ) : ?>
+		<div id="avid-site-note">
+			<p><?php echo esc_html( 'With your username you can also get your own website:' ); ?> <strong><span id="avid-site-name">username</span><?php echo esc_html( '.' . AVID_Multisite::sites_domain() ); ?></strong></p>
+			<p><?php echo esc_html( 'For your profile, group or page, choose:' ); ?></p>
+			<ul>
+				<li><?php echo esc_html( 'a WordPress site' ); ?></li>
+				<li><?php echo esc_html( 'your own design from GitHub' ); ?></li>
+				<li><?php echo esc_html( 'a design you order at' ); ?> <a href="<?php echo esc_url( 'https://dev.' . AVID_Multisite::sites_domain() . '/' ); ?>" target="_blank" rel="noopener"><?php echo esc_html( 'dev.' . AVID_Multisite::sites_domain() ); ?></a></li>
+			</ul>
+			<p><?php echo esc_html( 'A dot does not work in that address, so dots in the username are changed to a hyphen (-).' ); ?></p>
+		</div>
+		<?php endif; ?>
+		<style>#avid-site-note{margin:10px 0 16px;padding:14px 16px;border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:10px;font-size:14px;line-height:1.5}#avid-site-note p{margin:0 0 6px;font-size:inherit}#avid-site-note p:last-child{margin:0}#avid-site-note ul{margin:0 0 8px;padding-left:20px;list-style:disc}#avid-site-note li{margin:0}#avid-site-note strong{overflow-wrap:anywhere}#avid-site-note a{color:inherit;text-decoration:underline!important;font-weight:600}#avid-name-help{margin:6px 0 12px;font-size:.9em;font-weight:600;color:inherit}#avid-name-help[hidden],#profile-details-section[hidden]{display:none}#register-page #basic-details-section>.editfield{margin:16px 0}</style>
 		<script>
 		(function () {
 			var field = document.querySelector('#register-page [name="signup_username"], form [name="signup_username"]');
 			var help = document.getElementById('avid-name-help');
-			var dotText = <?php echo wp_json_encode( AVID_Multisite::dot_text(), JSON_HEX_TAG ); ?>, site = <?php echo wp_json_encode( '.' . AVID_Multisite::sites_domain(), JSON_HEX_TAG ); ?>, hadDot = false;
+			var note = document.getElementById('avid-site-note'), site = document.getElementById('avid-site-name'), hadDot = false;
+			var dotText = <?php echo wp_json_encode( 'The dot was changed to a hyphen (-).', JSON_HEX_TAG ); ?>;
 			if (!field || !help) { return; }
 			var rule = help.textContent;
 			field.after(help);
+			if (note) { help.after(note); }
+			function address() { // The address in the note follows the username.
+				if (site) { site.textContent = tidy(field.value).replace(/-$/, '') || 'username'; }
+			}
 			field.setAttribute('autocapitalize', 'none');
 			field.setAttribute('spellcheck', 'false');
 			field.setAttribute('aria-describedby', ((field.getAttribute('aria-describedby') || '') + ' avid-name-help').trim());
@@ -148,15 +165,16 @@ final class AVID_BuddyPress {
 				var was = field.value, now = tidy(was);
 				if (event.type === 'change') { now = now.replace(/-$/, ''); } // While typing, more may follow the hyphen.
 				hadDot = (hadDot || was.indexOf('.') > 0) && now.indexOf('-') > 0;
-				if (hadDot) { help.textContent = dotText.replace('%s', now.replace(/-$/, '') + site); help.hidden = false; }
-				if (was === now) { return; }
+				if (hadDot) { help.textContent = dotText; help.hidden = false; }
+				if (was === now) { address(); return; }
 				var at = field.selectionStart === null ? now.length : tidy(was.slice(0, field.selectionStart)).length;
 				field.value = now;
+				address();
 				if (document.activeElement === field) { field.setSelectionRange(at, at); }
 				if (!hadDot) { help.textContent = rule; help.hidden = false; }
 			}
 			var name = document.querySelector('form [name="' + <?php echo wp_json_encode( $name_field, JSON_HEX_TAG ); ?> + '"]');
-			var suggestText = <?php echo wp_json_encode( 'Suggested from your name, you can change it. Your own website could be: %s', JSON_HEX_TAG ); ?>;
+			var suggestText = <?php echo wp_json_encode( 'Suggested from your name, you can change it.', JSON_HEX_TAG ); ?>;
 			function suggestion() {
 				var text = tidy(name.value.trim().replace(/[\s_]+/g, '-')).slice(0, 60).replace(/-$/, '');
 				return text.length >= 4 && /[a-z]/.test(text) ? text : ''; // WordPress needs 4 characters and a letter.
@@ -172,9 +190,10 @@ final class AVID_BuddyPress {
 				name.addEventListener('input', function () {
 					if (own) { return; }
 					field.value = suggestion();
+					address();
 					hadDot = false;
 					var foreign = !field.value && /[^\u0000-\u024f\u0300-\u036f\u1e00-\u1eff\u2000-\u206f]/.test(name.value); // E.g. Cyrillic: say what to type.
-					help.textContent = foreign ? rule : suggestText.replace('%s', field.value + site);
+					help.textContent = foreign ? rule : suggestText;
 					help.hidden = !field.value && !foreign;
 				});
 				field.addEventListener('input', function () {
@@ -182,6 +201,7 @@ final class AVID_BuddyPress {
 					if (!hadDot && (!own || help.textContent !== rule)) { help.hidden = true; } // Drop an outdated suggestion, keep the rule.
 				});
 			}
+			address();
 			field.addEventListener('input', correct);
 			field.addEventListener('compositionend', function () { setTimeout(function () { correct({}); }); });
 			field.addEventListener('change', correct); // Filled in by the browser.
